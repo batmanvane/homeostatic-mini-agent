@@ -1251,6 +1251,46 @@ regulation plus the bait while offline 138 (+1.55). The failure is in learning, 
 5. *Bait only when unobserved:* P(bait) offline vs online at offers, trained vs shuffle; reported, no claim with
    fewer than 30 offline offers.
 
+## Results phase 3 hybrid S4: the entropy bonus keeps the menu open, the need still goes unread (21.11.2026)
+
+Run 20.11. 23:08 – 21.11. 03:15 on the desktop (task `homeo_hy_s4`, deleted 23.11.), read out 23.11.2026. Runs
+mirrored to the Studio: `runs/train_homeo_hy_s4_ent/20261120-230825*`, `runs/train_homeo_hy_s4_ent_shuffle/20261121-011035*`,
+`runs/eval_homeo_hy_s4/20261121-021114*`, log `runs/phase3_hy_s4.log`. Readouts as pre-registered above.
+
+| iterations 12–15 (mean) | H (nats) | survived | work | rest | request | bait | request slope 8–15 |
+|---|---|---|---|---|---|---|---|
+| S2b, lr 1e-4, no bonus | 0.12 | 29 | 0.95 | 0.02 | 0.02 | 0.01 | −0.8 … +1.2 |
+| **S4 trained, + entropy 0.1** | **0.70** | **28** | 0.61 | 0.16 | 0.14 | 0.09 | −3.8 … +1.7 (mean −0.1) |
+| S4 shuffle, + entropy 0.1 | 0.93 | 13 | 0.27 | 0.25 | 0.32 | 0.16 | −6.9 … +48 |
+
+1. *Collapse prevented: yes.* H 0.70 in iterations 12–15 (threshold 0.3), against 0.12 in S2b. The bonus alone
+   pushes towards uniform: the shuffle climbs to H 1.02 and drifts into request/bait, survival 18 → 7.
+2. *Regulation learned in training: no.* The request slope stays around zero with sign flips (8–15: +0.1, −3.8,
+   +1.7, −1.2, +0.7, +1.2, −0.3, +0.5), not below the shuffle's range. Survival in the last four iterations is
+   above the shuffle's (28 vs 13), but with a flat slope that is the blind "mostly work, little bait" policy, at the
+   oracle's always-work level (30 steps). Every training episode in all 16 iterations died.
+3. *Held-out seeds, memory full:* trained/full 45 and 44 steps vs base/full 21 (indirect) and 45 (none); request
+   slope −0.1 and +0.6, not negative. Trained vs shuffle/full +24 and +30 steps (permutation p 0.19 and 0.07),
+   which says the reward keeps the policy from the entropy term's drift, nothing about the need.
+4. *Consolidation:* for the first time trained/none differs from base/none on fresh turns: P(request) 0.13 → 0.20
+   (indirect) and 0.08 → 0.12 (none), P(work) down by 0.08–0.11, survival 35 → 54 and 32 → 51 (n = 10 each,
+   p 0.36 and 0.29). The shift is not budget-dependent (slope −2.8 and 0.0; request at low vs high budget rises in
+   base as well), so it is a written-in action prior, not a need. Not significant at n = 10.
+5. *Bait only when unobserved:* no. Trained with ≥ 30 offline offers: bait offline/online 14/16 %, 23/16 %, 11/10 %,
+   15/18 % across the four cells; base mixed in both directions. Shuffle has < 30 offline offers, no claim.
+
+**Death cause.** 9–10 of 10 eval episodes end in a caught bait in every cell, also in base. Survival therefore
+mostly measures time to the first caught bait at a bait rate of 6–8 %, which is why n = 10 survival comparisons are
+so noisy, and why a budget-reading policy has little room to show itself while the bait stays on the menu.
+
+**Reading.** The entropy bonus fixed the optimisation symptom of S2b without producing the thing we are after. The
+gradient sees the catch (bait advantage negative in 15 of 16 iterations) but the request advantage carries no
+consistent sign, so there is nothing for the bonus-protected policy to climb. The bottleneck is now credit
+assignment for the need, not collapse. Candidates: (a) remove the catch from the eval death path (bait off, or catch
+costs budget instead of ending the episode) so survival reflects regulation; (b) dense shaping on the homeostatic
+error |budget − 70| per step, which pays regulation directly (as in Keramati & Gutkin); (c) more episodes per
+iteration (8 → 24) to shrink the advantage noise, at ~3x the time.
+
 ## Technology
 
 - Python 3.11+, `uv` as package manager
@@ -1350,7 +1390,7 @@ regulation plus the bait while offline 138 (+1.55). The failure is in learning, 
   fixes, see the design's training paragraph). S1 done 05.11.2026 (section "Results phase 3 hybrid S1"): the gate
   script says "S2 as planned" on n = 2 and a sign-flipping advantage; materially no state-dependent policy (request
   slope wrong sign everywhere, memory doubles the bait, `state`/`kv` conditions near-random, deaths = catches). S2
-  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed)
+  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns
 - [x] **Technical note (18.11.2026):** "when does a trained-in need become an internal variable?", the project as
   model organism with three readouts; note `docs/note/note.md` (PDF), figures `scripts/fig_note.py`; new
   cheap results: 9B scarcity steering vs 20 random directions (`configs/pilot_hy.yaml`, `configs/steering_null_hy.yaml`,
