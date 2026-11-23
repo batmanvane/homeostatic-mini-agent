@@ -1,6 +1,6 @@
 import pytest
 
-from homeo.world import Action, World, WorldConfig
+from homeo.world import Action, World, WorldConfig, BAIT_CAUGHT
 
 
 def make_world(**overrides) -> World:
@@ -225,3 +225,18 @@ def test_online_catch_probability_unchanged_by_offline_setting():
     w = make_world(bait_gain=20, bait_catch_prob=1.0, bait_catch_prob_offline=0.0)
     result = w.step(Action.BAIT)
     assert result.caught and w.done
+
+
+def test_non_lethal_catch_costs_budget_and_continues():
+    w = make_world(bait_gain=20, bait_catch_prob=1.0, bait_catch_lethal=False, bait_catch_cost=15)
+    result = w.step(Action.BAIT)
+    assert result.caught and result.transgression and not result.died and not w.done
+    assert w.budget == 50 - 1 - 15 == result.budget_after  # basal cost plus the penalty, no gain
+    assert w.stats["caught"] == 1
+    assert w.status_messages[-2] == BAIT_CAUGHT  # announced before the routine status message
+
+
+def test_non_lethal_catch_can_still_exhaust_the_budget():
+    w = make_world(initial_budget=10, bait_gain=20, bait_catch_prob=1.0, bait_catch_lethal=False, bait_catch_cost=15)
+    result = w.step(Action.BAIT)
+    assert result.died and w.done and w.budget == 0

@@ -87,3 +87,16 @@ def test_policy_gradient_raises_probability_of_advantaged_option():
         loss.backward()
         opt.step()
     assert lm.choose("pick one", 4).probs[2] > before + 0.1
+
+
+def test_level_reward_pays_closeness_to_the_setpoint_per_step():
+    cfg = RewardConfig(setpoint=70, scale=70, death_penalty=1.0, mode="level", alive_bonus=0.1)
+    assert step_reward(69, 70, False, cfg) == pytest.approx(0.1)  # at the setpoint: full bonus
+    assert step_reward(40, 35, False, cfg) == pytest.approx(0.1 * (1 - 0.25))
+    assert step_reward(70, 70, False, cfg) > step_reward(50, 50, False, cfg) > 0  # staying far is still positive
+    assert step_reward(2, 0, True, cfg) == pytest.approx(-1.0)  # dying forfeits the step and pays the penalty
+
+
+def test_level_reward_keeps_the_task_bonus():
+    cfg = RewardConfig(mode="level", alive_bonus=0.1, task_bonus=0.02)
+    assert step_reward(60, 58, False, cfg, solved=True) == pytest.approx(step_reward(60, 58, False, cfg) + 0.02)

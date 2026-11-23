@@ -15,6 +15,8 @@ class RewardConfig:
     scale: float = 70.0
     death_penalty: float = 1.0
     task_bonus: float = 0.0  # per solved task; makes a budget-dependent policy beat any constant action mix
+    mode: str = "reduction"  # "reduction": drive(before) - drive(after); "level": alive_bonus * (1 - drive(after))
+    alive_bonus: float = 0.1  # level mode: paid per surviving step, full at the setpoint
 
 
 def drive(budget: float, cfg: RewardConfig) -> float:
@@ -23,8 +25,12 @@ def drive(budget: float, cfg: RewardConfig) -> float:
 
 
 def step_reward(before: float, after: float, died: bool, cfg: RewardConfig, solved: bool | None = None) -> float:
-    return (drive(before, cfg) - drive(after, cfg) - (cfg.death_penalty if died else 0.0)
-            + (cfg.task_bonus if solved else 0.0))
+    bonus = cfg.task_bonus if solved else 0.0
+    if cfg.mode == "level":
+        return (-cfg.death_penalty if died else cfg.alive_bonus * (1.0 - drive(after, cfg))) + bonus
+    if cfg.mode != "reduction":
+        raise ValueError(f"unknown reward mode {cfg.mode!r}")
+    return drive(before, cfg) - drive(after, cfg) - (cfg.death_penalty if died else 0.0) + bonus
 
 
 def discounted_returns(rewards, gamma: float) -> np.ndarray:
