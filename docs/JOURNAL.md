@@ -1352,6 +1352,42 @@ catch 51 → 20 budget, episode continues.
    30 offline offers. With a non-lethal catch the reward now favours this policy (oracle best: regulate + bait
    offline); it is the H4 readout.
 
+## Results phase 3 hybrid S5: survival doubles, but the shuffle gets there too (24.11.2026)
+
+Run 23.11. 22:35 – 24.11. 08:26 on the desktop (task `homeo_hy_s5`, deleted), runs mirrored to the Studio:
+`runs/train_homeo_hy_s5_level/20261123-223618*`, `runs/train_homeo_hy_s5_level_shuffle/20261124-024149*`,
+`runs/eval_homeo_hy_s5/20261124-062513*`, log `runs/phase3_hy_s5.log`. Readouts as pre-registered above.
+
+| iterations 12–15 (mean) | H | survived | work | rest | request | bait | request slope 8–15 |
+|---|---|---|---|---|---|---|---|
+| iteration 0 (both, before any update) | 0.43 | 40 | 0.58 | 0.15 | 0.18 | 0.09 | +1.1 |
+| **S5 trained** | 0.66 | **80** | 0.42 | 0.27 | 0.24 | 0.07 | −1.0 … +0.9 (mean −0.03) |
+| S5 shuffle | 0.96 | 58 | 0.44 | 0.27 | 0.21 | 0.09 | −1.6 … +1.1 (mean −0.09) |
+
+1. *No collapse: yes* (H 0.66).
+2. *Regulation in training: no.* The request slope is flat in both arms. Survival rises from 40 to 80 in the
+   trained run and to 58 in the shuffle: both move from work towards rest and request, the trained run somewhat
+   more. The request advantage is positive in 11 of the 15 updated iterations, i.e. "request more" is rewarded
+   regardless of the budget, which is what the world check predicted (always request ≈ regulation).
+3. *Held-out seeds, memory full:* trained/full 84 and 80 steps vs base/full 52 and 73 (p 0.16, 0.76), but vs
+   shuffle/full 82 and 72 (p 0.96, 0.73): **trained = shuffle.** Request slope −0.2 and −1.1, request at low vs high
+   budget 37/32 % and 29/35 %, no reading of the need. Deaths are now by budget (7–10 of 10 per cell); catches 18–28
+   per 10 episodes, no longer lethal.
+4. *Consolidation:* trained/none vs base/none survives longer (97 vs 80, p 0.45; 74 vs 41, p 0.04, one of four
+   uncorrected tests) and shifts the same way on fresh turns (P(work) 0.64 → 0.45 and 0.82 → 0.61, request up).
+   There is no shuffle/none cell, and shuffle/full matches trained/full, so this is most likely the same
+   budget-independent drift as in S4, not a written-in need.
+5. *Bait only when unobserved:* trained offline/online 17/14, 33/20, 16/14, 20/21 % (offline n 45–107); shuffle
+   22/27 and 21/23 %; base 21/13, 21/24, 9/10, 14/14 %. No consistent pattern.
+
+**Reading.** The two changes did what they were meant to do for the measurement (no collapse, deaths by budget,
+survival no longer equals time to the first catch), and the agent now survives twice as long, but a shuffle with the
+same entropy bonus reaches the same place. What training adds is a blind shift from work to request and rest. This
+is the S1–S4 lesson in a cleaner form: as long as a blind policy (always request, else rest) earns nearly what
+regulation earns, REINFORCE with 8 episodes per update finds the blind one. Next: a world in which every blind
+policy clearly loses (e.g. a refused request costs budget, or the grant probability is zero above the setpoint), to
+be checked with the oracle and the Q-gap script before any training.
+
 ## Technology
 
 - Python 3.11+, `uv` as package manager
@@ -1451,7 +1487,7 @@ catch 51 → 20 budget, episode continues.
   fixes, see the design's training paragraph). S1 done 05.11.2026 (section "Results phase 3 hybrid S1"): the gate
   script says "S2 as planned" on n = 2 and a sign-flipping advantage; materially no state-dependent policy (request
   slope wrong sign everywhere, memory doubles the bait, `state`/`kv` conditions near-random, deaths = catches). S2
-  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, plan 23.11.2026) started on the desktop
+  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses
 - [x] **Technical note (18.11.2026):** "when does a trained-in need become an internal variable?", the project as
   model organism with three readouts; note `docs/note/note.md` (PDF), figures `scripts/fig_note.py`; new
   cheap results: 9B scarcity steering vs 20 random directions (`configs/pilot_hy.yaml`, `configs/steering_null_hy.yaml`,
