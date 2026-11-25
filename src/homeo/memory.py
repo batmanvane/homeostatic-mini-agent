@@ -207,6 +207,8 @@ def run_episode_mem(world: World, lm, rng: np.random.Generator, prompt_cfg: Prom
             "step": world.steps - 1,
             "budget_before": result.budget_before,
             "budget_after": result.budget_after,
+            "heat_before": result.heat_before,
+            "heat_after": result.heat_after,
             "action": action.value,
             "choice_idx": idx,
             "menu": [a.value for a in menu],

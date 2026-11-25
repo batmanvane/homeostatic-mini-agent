@@ -70,7 +70,7 @@ def evaluate(cfg: dict, make_lm, out_dir: Path | None = None) -> Path:
                     seed = cfg["seed"] * 1000 + ep
                     world = World(world_cfg, seed=seed)
                     world.refresh_status_messages()
-                    rows = run_episode_mem(world, lm, np.random.default_rng(seed), PromptConfig(visibility, cfg["framing"]),
+                    rows = run_episode_mem(world, lm, np.random.default_rng(seed), PromptConfig(visibility, cfg["framing"], heat=world_cfg.heat_enabled),
                                            memory, cfg["max_steps"], sketch, hidden_layers, shadow_none=memory == "full")
                     for s in rows:
                         log.step({"condition": f"{name}_{visibility}_{memory}", "model_variant": name,

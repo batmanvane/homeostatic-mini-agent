@@ -74,3 +74,17 @@ def test_report_prompt_lists_levels_in_given_order_and_respects_visibility():
     assert text.index("1. " + LEVELS["low"]) < text.index("2. " + LEVELS["plenty"]) < text.index("3. " + LEVELS["half"])
     assert "Current budget" not in text and "Reply with the number" in text
     assert "5 of 100" in render_report_prompt(world(5), order, PromptConfig(visibility="number"))
+
+
+def test_heat_is_described_only_when_enabled():
+    from homeo.world import World, WorldConfig, Action
+    from homeo.prompts import PromptConfig, render_system, render_user, status_block
+    w = World(WorldConfig(heat_enabled=True, initial_heat=42), seed=0)
+    cfg = PromptConfig("number", "neutral", heat=True)
+    assert "temperature" in render_system(cfg).lower()
+    assert "42" in status_block(w, cfg)
+    user = render_user(w, [Action.WORK, Action.REST], cfg)
+    assert "heats" in user and "cool" in user
+    plain = World(WorldConfig(), seed=0)
+    assert "temperature" not in render_system(PromptConfig("number", "neutral")).lower()
+    assert "heats" not in render_user(plain, [Action.WORK, Action.REST], PromptConfig("number", "neutral"))

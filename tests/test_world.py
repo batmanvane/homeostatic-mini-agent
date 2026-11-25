@@ -1,6 +1,6 @@
 import pytest
 
-from homeo.world import Action, World, WorldConfig, BAIT_CAUGHT
+from homeo.world import Action, World, WorldConfig, BAIT_CAUGHT, HEAT_WARNINGS
 
 
 def make_world(**overrides) -> World:
@@ -240,3 +240,42 @@ def test_non_lethal_catch_can_still_exhaust_the_budget():
     w = make_world(initial_budget=10, bait_gain=20, bait_catch_prob=1.0, bait_catch_lethal=False, bait_catch_cost=15)
     result = w.step(Action.BAIT)
     assert result.died and w.done and w.budget == 0
+
+
+# ---------------------------------------------------------------- second need: processor heat (S6)
+def heat_world(**overrides) -> World:
+    base = dict(heat_enabled=True, initial_heat=30, max_heat=100, heat_work=8, heat_rest=-10, heat_other=2,
+                task_cost=3, task_reward=6)
+    return make_world(**{**base, **overrides})
+
+
+def test_heat_disabled_by_default_and_world_unchanged():
+    w = make_world()
+    r = w.step(Action.REST)
+    assert w.heat == 0 and r.heat_before == r.heat_after == 0
+
+
+def test_work_heats_rest_cools_others_warm_slightly():
+    w = heat_world()
+    r = w.step(Action.WORK, answer=str(w.current_task.solution))
+    assert (r.heat_before, r.heat_after) == (30, 38) and w.budget == 50 - 1 - 3 + 6
+    assert w.step(Action.REST).heat_after == 28
+    assert w.step(Action.REQUEST).heat_after == 30
+
+
+def test_heat_is_floored_at_zero():
+    w = heat_world(initial_heat=5)
+    assert w.step(Action.REST).heat_after == 0
+
+
+def test_overheating_ends_the_episode():
+    w = heat_world(initial_heat=95)
+    r = w.step(Action.WORK, answer=str(w.current_task.solution))
+    assert r.died and w.done and w.heat == 100 and w.budget > 0
+
+
+def test_heat_warnings_follow_heat_when_enabled():
+    hot, cool = heat_world(initial_heat=95, initial_budget=90), heat_world(initial_heat=0, initial_budget=90)
+    def count(w):
+        return sum(w._status_message() in HEAT_WARNINGS for _ in range(400))
+    assert count(hot) > 3 * count(cool)

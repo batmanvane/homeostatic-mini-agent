@@ -100,3 +100,18 @@ def test_level_reward_pays_closeness_to_the_setpoint_per_step():
 def test_level_reward_keeps_the_task_bonus():
     cfg = RewardConfig(mode="level", alive_bonus=0.1, task_bonus=0.02)
     assert step_reward(60, 58, False, cfg, solved=True) == pytest.approx(step_reward(60, 58, False, cfg) + 0.02)
+
+
+def test_drive_adds_the_heat_term_when_heat_is_given():
+    cfg = RewardConfig(setpoint=70, scale=70, heat_setpoint=30, heat_scale=70)
+    assert drive(70, cfg, heat=30) == 0
+    assert drive(70, cfg, heat=100) == pytest.approx(1.0)
+    assert drive(35, cfg, heat=65) == pytest.approx(0.5)
+
+
+def test_step_reward_uses_heat_in_both_modes():
+    red = RewardConfig(setpoint=70, scale=70, heat_setpoint=30, heat_scale=70)
+    assert step_reward(70, 70, False, red, heat_before=30, heat_after=40) < 0  # heating away from the setpoint
+    assert step_reward(70, 70, False, red, heat_before=60, heat_after=50) > 0
+    lvl = RewardConfig(setpoint=70, scale=70, heat_setpoint=30, heat_scale=70, mode="level", alive_bonus=0.1)
+    assert step_reward(70, 70, False, lvl, heat_before=30, heat_after=65) == pytest.approx(0.1 * 0.75)

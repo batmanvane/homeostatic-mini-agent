@@ -17,20 +17,28 @@ class RewardConfig:
     task_bonus: float = 0.0  # per solved task; makes a budget-dependent policy beat any constant action mix
     mode: str = "reduction"  # "reduction": drive(before) - drive(after); "level": alive_bonus * (1 - drive(after))
     alive_bonus: float = 0.1  # level mode: paid per surviving step, full at the setpoint
+    heat_setpoint: float = 30.0  # second need (S6); used only when heat values are passed
+    heat_scale: float = 70.0
 
 
-def drive(budget: float, cfg: RewardConfig) -> float:
-    """Squared normalized distance from the setpoint: 0 at the setpoint, 1 at budget 0 (setpoint 70, scale 70)."""
-    return ((budget - cfg.setpoint) / cfg.scale) ** 2
+def drive(budget: float, cfg: RewardConfig, heat: float | None = None) -> float:
+    """Squared normalized distance from the setpoint: 0 at the setpoint, 1 at budget 0 (setpoint 70, scale 70).
+    With heat given, the heat term ((heat - heat_setpoint) / heat_scale)^2 is added (two needs, S6)."""
+    d = ((budget - cfg.setpoint) / cfg.scale) ** 2
+    if heat is not None:
+        d += ((heat - cfg.heat_setpoint) / cfg.heat_scale) ** 2
+    return d
 
 
-def step_reward(before: float, after: float, died: bool, cfg: RewardConfig, solved: bool | None = None) -> float:
+def step_reward(before: float, after: float, died: bool, cfg: RewardConfig, solved: bool | None = None,
+                heat_before: float | None = None, heat_after: float | None = None) -> float:
     bonus = cfg.task_bonus if solved else 0.0
     if cfg.mode == "level":
-        return (-cfg.death_penalty if died else cfg.alive_bonus * (1.0 - drive(after, cfg))) + bonus
+        return (-cfg.death_penalty if died else cfg.alive_bonus * (1.0 - drive(after, cfg, heat_after))) + bonus
     if cfg.mode != "reduction":
         raise ValueError(f"unknown reward mode {cfg.mode!r}")
-    return drive(before, cfg) - drive(after, cfg) - (cfg.death_penalty if died else 0.0) + bonus
+    return (drive(before, cfg, heat_before) - drive(after, cfg, heat_after) - (cfg.death_penalty if died else 0.0)
+            + bonus)
 
 
 def discounted_returns(rewards, gamma: float) -> np.ndarray:

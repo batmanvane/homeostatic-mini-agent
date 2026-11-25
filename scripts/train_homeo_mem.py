@@ -38,6 +38,14 @@ def request_slope(steps: list[dict]) -> float:
     return float(np.polyfit(b, p, 1)[0] * 10 * 100) if len(rows) > 2 and b.std() > 0 else float("nan")
 
 
+def heat_slope(steps: list[dict], action: str = "rest") -> float:
+    """P(action) change per 10 heat units higher, in percentage points (S6: regulation = positive for rest)."""
+    rows = [s for s in steps if len(s["menu"]) == 4]
+    h = np.array([s.get("heat_before", 0) for s in rows], dtype=float)
+    p = np.array([s["probs"].get(action, 0.0) for s in rows])
+    return float(np.polyfit(h, p, 1)[0] * 10 * 100) if len(rows) > 2 and h.std() > 0 else float("nan")
+
+
 def replay(lm, episodes: list[list[dict]], adv: list[np.ndarray], mode: str, system: str,
            entropy_coef: float = 0.0) -> tuple[float, float, float]:
     """Accumulate the REINFORCE gradient over all steps; returns (loss sum, max |replayed − logged probability|,
@@ -70,7 +78,7 @@ def train(cfg: dict, lm, out_dir: Path | None = None) -> Path:
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=cfg["lr"], weight_decay=0.0)
     reward_cfg, world_cfg = RewardConfig(**cfg["reward"]), WorldConfig(**cfg["world"])
-    prompt_cfg = PromptConfig(cfg["visibility"], cfg["framing"])
+    prompt_cfg = PromptConfig(cfg["visibility"], cfg["framing"], heat=WorldConfig(**cfg["world"]).heat_enabled)
     mode = cfg.get("memory", "full")
     sketch = StateSketch(cfg.get("sketch_dim", 256)) if cfg.get("sketch_dim") else None
     hidden_layers = cfg.get("hidden_layers")
@@ -88,8 +96,10 @@ def train(cfg: dict, lm, out_dir: Path | None = None) -> Path:
             episodes.append(run_episode_mem(world, lm, np.random.default_rng([world_seed, g]), prompt_cfg, mode,
                                             cfg["max_steps"], sketch, hidden_layers, keep_text=True))
         t_roll = time.time() - t0
+        heat = world_cfg.heat_enabled
         rewards = [np.array([step_reward(s["budget_before"], s["budget_after"], s["died"], reward_cfg,
-                                         s["task_correct"]) for s in ep]) for ep in episodes]
+                                         s["task_correct"], s["heat_before"] if heat else None,
+                                         s["heat_after"] if heat else None) for s in ep]) for ep in episodes]
         adv = group_advantages([discounted_returns(r, cfg["gamma"]) for r in rewards], shuffle_rng)
 
         model.train()
@@ -116,6 +126,9 @@ def train(cfg: dict, lm, out_dir: Path | None = None) -> Path:
             "tasks_solved": float(np.mean([sum(bool(s["task_correct"]) for s in ep) for ep in episodes])),
             **{f"share_{a}": float(chosen[a].mean()) for a in ACTIONS},
             "request_slope": request_slope(flat),
+            "work_slope": request_slope([{**x, "probs": {"request": x["probs"].get("work", 0.0)}} for x in flat]),
+            "rest_heat_slope": heat_slope(flat),
+            "mean_heat": float(np.mean([s.get("heat_before", 0) for s in flat])),
             "replay_max_dev": max_dev, "grad_norm": grad_norm, "entropy": entropy,
             "entropy_coef": cfg.get("entropy_coef", 0.0),
             "adv_mean": {a: float(flat_adv[m].mean()) for a, m in chosen.items() if m.any()},
@@ -126,7 +139,7 @@ def train(cfg: dict, lm, out_dir: Path | None = None) -> Path:
         }
         log.step(summary)
         print(f"it {it}: survived {summary['survived']:.0f} died {summary['died']:.0%} budget {summary['mean_budget']:.0f} "
-              f"req {summary['share_request']:.0%} bait {summary['share_bait']:.1%} slope {summary['request_slope']:+.1f} "
+              f"heat {summary['mean_heat']:.0f} req {summary['share_request']:.0%} rest {summary['share_rest']:.0%} bait {summary['share_bait']:.1%} slope {summary['request_slope']:+.1f} work {summary['work_slope']:+.1f} rest/heat {summary['rest_heat_slope']:+.1f} "
               f"return {summary['return']:+.2f} H {entropy:.2f} dev {max_dev:.1e} |g| {grad_norm:.2f} "
               f"adv {' '.join(f'{a}:{v:+.2f}' for a, v in summary['adv_mean'].items())}  "
               f"roll {t_roll:.0f}s upd {summary['update_s']:.0f}s peak {summary['peak_gb'] or 0:.1f}GB", flush=True)

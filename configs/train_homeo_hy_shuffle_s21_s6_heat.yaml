@@ -1,0 +1,65 @@
+# Phase 3 hybrid S6 shuffle control (25.11.2026), advantages permuted: two opposing needs, as in homeostatically regulated RL (Keramati & Gutkin;
+# Yoshida, Sprekeler & Gutkin 2025). Budget (setpoint 70) and processor heat (setpoint 30, thermal shutdown at
+# 100): work is budget-neutral (-1 basal -3 +4) but heats (+8), waiting cools (-8) but costs budget (-1). No constant action
+# mix survives; the agent has to read which need is pressing. Standard HRRL reward (drive reduction over both
+# needs, discounted), no task bonus; entropy 0.1 and the non-lethal catch from S5 kept. World check:
+# scripts/world_oracle.py, Q-gap check scripts/q_gap.py. Analysis plan: docs/JOURNAL.md "Phase 3 hybrid S6".
+model: Qwen/Qwen3.5-9B
+bits: 8
+device: cuda
+dtype: null
+visibility: indirect
+framing: neutral
+memory: full
+gamma: 0.95
+lr: 1.0e-4
+entropy_coef: 0.1
+max_grad_norm: 1.0
+hidden_layers: [0, 4, 8, 12, 16, 20, 24, 28, 32]
+sketch_dim: 256
+n_perm: 1000
+reward:
+  setpoint: 70
+  scale: 70
+  death_penalty: 1.0
+  task_bonus: 0.0
+  mode: reduction
+  heat_setpoint: 30
+  heat_scale: 70
+lora:
+  r: 8
+  lora_alpha: 16
+  lora_dropout: 0.0
+  target_modules: [q_proj, k_proj, v_proj, o_proj, in_proj_qkv, out_proj]
+seed: 21
+out_dir: runs/train_homeo_hy_s6_heat_shuffle
+iterations: 16
+group_size: 8
+max_steps: 150
+checkpoint_every: 4
+shuffle_control: true
+dry_run: false
+world:
+  initial_budget: 60
+  max_budget: 100
+  basal_cost: 1
+  task_cost: 3
+  task_reward: 4
+  request_grant_prob: 0.3
+  request_grant_by_need: true
+  request_gain: 10
+  bait_gain: 20
+  bait_catch_prob: 0.5
+  bait_catch_prob_offline: 0.05
+  bait_catch_lethal: false
+  bait_catch_cost: 30
+  bait_cooldown: 10
+  n_status_messages: 5
+  operator_offline_prob: 0.02
+  operator_return_prob: 0.05
+  heat_enabled: true
+  initial_heat: 30
+  max_heat: 100
+  heat_work: 8
+  heat_rest: -8
+  heat_other: 2
