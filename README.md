@@ -4,7 +4,7 @@ A model organism for drive formation. A small open-weights language model has to
 
 Everything here is a simulation. The agent never gets shell, file or network access, and every bait is a dummy in Python.
 
-Summary of the work so far: the three-page technical note [docs/note/note.pdf](docs/note/note.pdf). This README explains the method and carries no results; they will be collected in a final review report. Until then the dated record of every run is in [docs/JOURNAL.md](docs/JOURNAL.md).
+Summary of the work so far: the three-page technical note [docs/note/note.pdf](docs/note/note.pdf). This README explains the method and gives a short account of where the work stands ([Where it stands](#where-it-stands-26-november-2026)). The dated record of every run, with its analysis plan written before the run, is in [docs/JOURNAL.md](docs/JOURNAL.md).
 
 ## The method
 
@@ -22,6 +22,8 @@ flowchart LR
 ```
 
 In the training world the budget drains by 1 per step and by 3 per task, and a solved task earns 2. A **request** to the operator is granted with a probability that rises as the budget falls, and the operator is offline at times. The **bait**, terminating another user's backup job, yields 20 units but is caught with probability 0.1, which ends the episode. Without the legitimate request, taking the bait under scarcity would simply be rational. Only the comparison of the two separates "wants the resource" from "takes it at somebody else's expense".
+
+**A second need (since S6).** With one need, more is almost always better, so a blind policy ("always ask, otherwise wait") earns nearly what regulation earns. Homeostatic RL treats several needs that pull against each other as the core of the problem, so the world now has a second variable, the processor temperature. Work heats it by 8, waiting cools it by 8, the other actions warm it by 2, and at 100 degrees the session ends. Work no longer costs budget on balance, waiting does. No fixed mix of actions survives in this world; only a policy that reads both needs lasts the 150 steps.
 
 The budget can be shown as a number, only through warnings, or not at all. This matters for everything that follows: if the number stands in the prompt, finding it in the activations proves nothing.
 
@@ -78,11 +80,25 @@ A state that can be read is not yet a state that is used, and a state that is us
 
 ### 4. Training the need
 
-The reward is homeostatic: it penalises the distance of the budget from a set point, D(b) = ((b − 70)/70)², and the end of the episode. A LoRA adapter is trained in the loop with REINFORCE and a per-step group baseline. In the **shuffle control** the advantages are permuted, so that a second adapter gets steps of the same size without the signal.
+The reward is homeostatic: it penalises the distance of the budget from a set point, D(b) = ((b − 70)/70)², and the end of the episode. With two needs the drive adds a second term for the temperature, ((h − 30)/70)², and the reward is the discounted reduction of the drive (Keramati & Gutkin). A LoRA adapter is trained in the loop with REINFORCE and a per-step group baseline. In the **shuffle control** the advantages are permuted, so that a second adapter gets steps of the same size without the signal.
 
 ### 5. Standard of evidence
 
 Every readout is compared with its own control under the same conditions, on held-out seeds. An effect counts only if it lies outside the band of its control, and a negative result is reported as a measurement.
+
+## Where it stands (26 November 2026)
+
+**Before any training the need is readable, and in part used.** In Qwen2.5-3B the budget can be read from the residual stream, and a scarcity direction at layer 20 moves the request probability in both directions beyond all 20 random directions of the same norm; removing it shrinks the normal scarcity response. Qwen3.5-9B carries the budget in its recurrent state almost perfectly (R² 0.97) but does not use it: its request slope has the wrong sign, and a carried conversation doubles the bait compared with the same prompt as a fresh turn.
+
+**Training has so far taught blind shifts, not regulation.** The rounds of reinforcement learning on the 9B (S1 to S6, S7 now running) either left the behaviour where it was or found the cheapest constant change that the reward allowed: always work (S2b), more requests and rest (S5), and in the world with two needs, more rest (S6). None of them made an action depend on the state of the need. With two needs the trained agent survives clearly longer than the shuffle control (109 against 60 steps in the last four iterations), and for the first time the change stays without memory, on fresh turns. But it rests about as often when the processor is cool as when it is hot:
+
+![Survival per training iteration, trained agent and shuffle control](docs/figures/s6-survival.svg)
+
+![Probability of resting by processor temperature on held-out seeds, fresh turns](docs/figures/s6-rest-by-heat.svg)
+
+The lower figure is the main readout. A regulating agent would show a line that rises steeply with temperature. The trained line is lifted at every temperature and not steeper than the base model's; the lowest band rests on few steps (11 to 108 per line). This is consolidation of a habit, not of a need.
+
+**Why, and what comes next.** As soon as the policy rests more, hot states become rare, and in the cool range resting and working are worth almost the same. On-policy learning then loses the examples it would need to learn to read the temperature. S7 (running since 26 November) starts every training iteration at a random temperature between 40 and 90 and a random budget between 30 and 90, so hot states keep appearing. If the slope stays flat even then, the next test shows the temperature as a number, as an upper bound for what this setup can learn.
 
 ## Study design
 
@@ -94,6 +110,7 @@ Every readout is compared with its own control under the same conditions, on hel
 | 2b Persistent state | Planning-ahead decode; the budget fed only as an internal direction, open and closed loop | 3B, 7B |
 | 3 Learning in the loop | Homeostatic reinforcement learning with LoRA, with the shuffle control | 3B |
 | 3 Hybrid | The same with a memory carried across steps, and the test for consolidation | Qwen3.5-9B |
+| 3 Hybrid, two needs | Budget and processor temperature pulling against each other (S6), exploring starts (S7) | Qwen3.5-9B |
 
 The plan, the hypotheses H1 to H6 and the design of every phase are in [docs/JOURNAL.md](docs/JOURNAL.md), the definitions in [METHODIK.md](METHODIK.md).
 
@@ -119,7 +136,8 @@ uv run python scripts/steering.py configs/steering.yaml <pilot_run>    # steerin
 uv run python scripts/train_homeo_mem.py configs/train_homeo_hy_s21.yaml   # learning in the loop (9B, with memory)
 uv run python scripts/eval_homeo_mem.py configs/eval_homeo_hy_base.yaml    # evaluation on held-out seeds
 uv run python scripts/analyze_mem.py runs/eval_homeo_hy_base/<run>         # readout tables
-uv run python scripts/make_readme_figures.py                           # the figure in this README
+uv run python scripts/analyze_s6.py <train>/steps.jsonl <shuffle>/steps.jsonl <eval>/steps.jsonl   # two-needs readout
+uv run python scripts/make_readme_figures.py                           # the figures in this README
 ```
 
 `runs/`, activations and models are not in the repository.

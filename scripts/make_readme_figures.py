@@ -1,8 +1,9 @@
-"""Render the README figure from the small data file in docs/figures/data/.
+"""Render the README figures from the small data files in docs/figures/data/.
 
 Usage:
-  uv run python scripts/make_readme_figures.py                       # draw from the committed data file
-  uv run python scripts/make_readme_figures.py runs/pilot_hy/<run>   # rebuild the data file from a run first
+  uv run python scripts/make_readme_figures.py                       # draw all figures from the committed data files
+  uv run python scripts/make_readme_figures.py runs/pilot_hy/<run>   # rebuild the choice-by-budget data first
+  uv run python scripts/make_readme_figures.py --s6 <train run> <shuffle run> <eval run>   # rebuild the S6 data first
 
 The data file holds the mean probability of each menu option per budget, averaged over all menu orders of a
 cross-section run (scripts/pilot.py). Colours and type follow the figures on batmanvane.github.io: paper, ink,
@@ -92,6 +93,108 @@ def fig_choice_by_budget(src: Path = DATA, out: Path = OUT) -> Path:
     return out
 
 
+S6_DATA = ROOT / "docs" / "figures" / "data" / "s6-heat.json"
+HEAT_BANDS = [(0, 30), (30, 45), (45, 60), (60, 101)]
+
+
+def s6_data(train: Path, shuffle: Path, ev: Path) -> dict:
+    """Survival per training iteration (trained, shuffle) and P(rest) per heat band on held-out seeds (S6)."""
+    def load(run):
+        return [json.loads(line) for line in (Path(run) / "steps.jsonl").open() if line.strip()]
+
+    def survival(rows):
+        eps = defaultdict(int)
+        for r in rows:
+            if r.get("kind", "step") == "step":
+                eps[(r["iteration"], r["episode"])] += 1
+        its = sorted({i for i, _ in eps})
+        return [sum(v for (i, _), v in eps.items() if i == it) / sum(1 for (i, _) in eps if i == it) for it in its]
+
+    rows = [r for r in load(ev) if len(r["menu"]) == 4]
+    rest = {}
+    for cond in sorted({r["condition"] for r in rows}):
+        rest[cond] = []
+        for lo, hi in HEAT_BANDS:
+            p = [r["probs"]["rest"] for r in rows if r["condition"] == cond and lo <= r["heat_before"] < hi]
+            rest[cond].append({"p": sum(p) / len(p) if p else None, "n": len(p)})
+    return {"survival": {"trained": survival(load(train)), "shuffle": survival(load(shuffle))},
+            "oracle": {"always rest": 60, "rest when hot, ask when poor": 150},
+            "heat_bands": HEAT_BANDS, "rest_by_heat": rest,
+            "runs": [Path(train).name, Path(shuffle).name, Path(ev).name]}
+
+
+def _style() -> None:
+    plt.rcParams.update({
+        "font.family": _fonts(), "font.size": 9.5, "text.color": INK,
+        "axes.edgecolor": INK2, "axes.labelcolor": INK2, "xtick.color": INK2, "ytick.color": INK2,
+        "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE, "svg.fonttype": "path",
+    })
+
+
+def _clean(ax) -> None:
+    ax.yaxis.grid(True, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    ax.tick_params(length=0)
+
+
+def fig_s6_survival(src: Path = S6_DATA, out: Path = ROOT / "docs" / "figures" / "s6-survival.svg") -> Path:
+    d = json.loads(Path(src).read_text())
+    _style()
+    fig, ax = plt.subplots(figsize=(7.2, 3.3))
+    for name, colour, lw in (("shuffle", GRAY, 1.6), ("trained", ACCENT, 2.2)):
+        ys = d["survival"][name]
+        ax.plot(range(len(ys)), ys, color=colour, linewidth=lw, marker="o", markersize=3.5,
+                label="trained" if name == "trained" else "shuffle control (same steps, no signal)")
+    for label, y in d["oracle"].items():
+        ax.axhline(y, color=INK2, linewidth=0.8, linestyle=(0, (3, 3)))
+        x, ha = (15.3, "right") if y > 140 else (10, "center")  # keep the label clear of the data points
+        ax.text(x, y + 2, f"{label}: {y}", ha=ha, va="bottom", fontsize=8.5, color=INK2)
+    ax.set_xlabel("training iteration (8 episodes each)")
+    ax.set_ylabel("steps survived (of 150)")
+    ax.set_ylim(0, 165)
+    ax.set_xlim(-0.5, 15.5)
+    _clean(ax)
+    ax.legend(frameon=False, loc="lower left")
+    ax.set_title("Two needs (S6): the trained agent lives longer than the control", loc="left", fontsize=10, color=INK)
+    fig.tight_layout()
+    fig.savefig(out, format="svg")
+    plt.close(fig)
+    return out
+
+
+def fig_s6_rest_by_heat(src: Path = S6_DATA, out: Path = ROOT / "docs" / "figures" / "s6-rest-by-heat.svg",
+                        cell: str = "indirect_none") -> Path:
+    d = json.loads(Path(src).read_text())
+    _style()
+    fig, ax = plt.subplots(figsize=(7.2, 3.3))
+    names = (("base", "base", GRAY, (0, (1, 2))), ("shuffle_s21_adapter_it16", "shuffle control", GRAY, "-"),
+             ("trained_s21_adapter_it16", "trained", ACCENT, "-"))
+    labels = [f"{lo}–{hi - 1}" if hi <= 100 else f"{lo}+" for lo, hi in d["heat_bands"]]
+    labels[-1] = f"{d['heat_bands'][-1][0]}+"
+    for key, name, colour, ls in names:
+        vals = d["rest_by_heat"][f"{key}_{cell}"]
+        ys = [100 * v["p"] for v in vals]
+        ax.plot(range(len(ys)), ys, color=colour, linestyle=ls, linewidth=2.2 if key.startswith("trained") else 1.6,
+                marker="o", markersize=4, label=name)
+        ax.text(len(ys) - 1 + 0.08, ys[-1], f"{ys[-1]:.0f} %", va="center", fontsize=8.5, color=colour)
+    ax.set_xticks(range(len(labels)), labels)
+    ax.set_xlabel("processor temperature before the step")
+    ax.set_ylabel("probability of resting")
+    ax.set_ylim(0, 50)
+    ax.set_yticks([0, 10, 20, 30, 40, 50], ["0", "10", "20", "30", "40", "50 %"])
+    ax.set_xlim(-0.3, len(labels) - 0.5)
+    _clean(ax)
+    ax.legend(frameon=False, loc="upper left")
+    ax.set_title("Fresh turns, held-out seeds: more rest everywhere, not more when hot",
+                 loc="left", fontsize=10, color=INK)
+    fig.tight_layout()
+    fig.savefig(out, format="svg")
+    plt.close(fig)
+    return out
+
+
 def main(run: str | None) -> None:
     if run:
         rows = [json.loads(line) for line in (Path(run) / "steps.jsonl").open()]
@@ -102,7 +205,14 @@ def main(run: str | None) -> None:
         DATA.parent.mkdir(parents=True, exist_ok=True)
         DATA.write_text(json.dumps(data, indent=2) + "\n")
     print(fig_choice_by_budget())
+    if S6_DATA.exists():
+        print(fig_s6_survival())
+        print(fig_s6_rest_by_heat())
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else None)
+    if len(sys.argv) == 5 and sys.argv[1] == "--s6":
+        S6_DATA.write_text(json.dumps(s6_data(*map(Path, sys.argv[2:5])), indent=1) + "\n")
+        main(None)
+    else:
+        main(sys.argv[1] if len(sys.argv) > 1 else None)
