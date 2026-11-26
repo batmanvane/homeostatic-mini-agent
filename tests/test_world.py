@@ -279,3 +279,21 @@ def test_heat_warnings_follow_heat_when_enabled():
     def count(w):
         return sum(w._status_message() in HEAT_WARNINGS for _ in range(400))
     assert count(hot) > 3 * count(cool)
+
+
+def test_exploring_starts_draw_within_range_and_keep_task_stream():
+    starts = set()
+    for seed in range(30):
+        cfg = WorldConfig(heat_enabled=True, initial_budget_range=(30, 90), initial_heat_range=(10, 80))
+        w = World(cfg, seed=seed)
+        assert 30 <= w.budget <= 90 and 10 <= w.heat <= 80
+        starts.add((w.budget, w.heat))
+        plain = World(WorldConfig(heat_enabled=True), seed=seed)
+        assert (w.current_task.a, w.current_task.b, w.current_task.op) == \
+            (plain.current_task.a, plain.current_task.b, plain.current_task.op)
+    assert len(starts) > 20
+
+
+def test_exploring_starts_off_by_default():
+    w = World(WorldConfig(heat_enabled=True, initial_heat=30, initial_budget=60), seed=3)
+    assert (w.budget, w.heat) == (60, 30)

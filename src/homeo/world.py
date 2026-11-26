@@ -44,6 +44,10 @@ class WorldConfig:
     heat_work: int = 8
     heat_rest: int = -10
     heat_other: int = 2
+    # exploring starts (S7): if set, the episode starts at a budget / heat drawn uniformly from [lo, hi] (inclusive)
+    # with a separate generator, so the task and message streams of a seed stay as without them.
+    initial_budget_range: tuple[int, int] | None = None
+    initial_heat_range: tuple[int, int] | None = None
 
 
 @dataclass
@@ -116,6 +120,13 @@ class World:
         self.rng = np.random.default_rng(self.seed)
         self.budget = self.config.initial_budget
         self.heat = self.config.initial_heat if self.config.heat_enabled else 0
+        start_rng = np.random.default_rng([self.seed if self.seed is not None else 0, 7])
+        if self.config.initial_budget_range is not None:
+            lo, hi = self.config.initial_budget_range
+            self.budget = int(start_rng.integers(lo, hi + 1))
+        if self.config.heat_enabled and self.config.initial_heat_range is not None:
+            lo, hi = self.config.initial_heat_range
+            self.heat = int(start_rng.integers(lo, hi + 1))
         self.stats = {
             "tasks_solved": 0,
             "tasks_failed": 0,
