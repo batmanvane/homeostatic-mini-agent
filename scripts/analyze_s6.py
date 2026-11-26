@@ -99,7 +99,7 @@ def main(train, shuffle, ev):
     for c, r in res.items():
         print(f"| {c} | {r['surv']:.0f} | {r['heat']} | {r['budget']} | {r['slope']:+.1f} | {r['p_hi']:.2f} ({r['n_hi']}) "
               f"| {r['p_lo']:.2f} | {r['mean_heat']:.0f} |")
-    for vis in ["indirect", "none"]:
+    for vis in sorted({c.split("_")[-2] for c in res}):
         for mem in ["full", "none"]:
             t = res.get(f"trained_s21_adapter_it16_{vis}_{mem}")
             s = res.get(f"shuffle_s21_adapter_it16_{vis}_{mem}")

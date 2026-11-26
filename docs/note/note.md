@@ -1,7 +1,7 @@
 ---
 title: "When does a trained-in need become an internal variable? A small model organism for drive formation"
 author: "Robert Flassig, Brandenburg University of Applied Sciences"
-date: "Technical note, version 2, 26 November 2026 (version 1: 18 November 2026) — github.com/batmanvane/homeostatic-mini-agent — ORCID 0000-0002-7092-1046"
+date: "Technical note, version 2.1, 26 November 2026 (version 1: 18 November 2026) — github.com/batmanvane/homeostatic-mini-agent — ORCID 0000-0002-7092-1046"
 ---
 
 ## 1. Question
@@ -125,8 +125,13 @@ the base (figure 4b); the rest/heat slope over iterations 8–15 is +0.0 points 
 shuffle, and a negative control in which the agent sees nothing reaches +1.0. The likely mechanism: once the policy
 rests more, hot states become rare (2–38 steps at heat ≥ 60 per iteration against 26–74 for the shuffle), and
 where it is cool, resting and working are worth almost the same. On-policy REINFORCE thereby removes the examples
-from which reading the temperature would be learned. S7, running at the time of writing, starts each training
-iteration at a random temperature (40–90) and budget (30–90).
+from which reading the temperature would be learned. S7 (new in version 2.1) tested this by starting each training
+iteration at a random temperature (40–90) and budget (30–90): hot states were now supplied (up to 80 steps per
+iteration), yet the slope rose only to +0.6 (shuffle −0.8), inside the band of the negative control, and on
+held-out seeds trained and shuffle did not differ (68 vs 62 steps with memory; P(rest) 0.25 hot and cool). Sample
+supply was not the bottleneck. A likelier one is perception: a new status message is a heat warning with
+probability about 0.19 at 60 degrees and 0.04 at 20, so the five messages in view are a noisy, lagging trace of
+the temperature.
 
 ![Two needs (S6). (a) Steps survived per training iteration, trained and shuffle control, with the world-check references "always rest" and "rest when hot, ask when poor". (b) P(rest) by temperature on held-out seeds, fresh turns, heat shown only through warnings; the lowest band rests on 11–108 steps per line.](fig_two_needs.png){ width=100% }
 
@@ -141,8 +146,8 @@ three readouts:
 2. **Consolidation.** Train with memory, evaluate without: the smallest testable form of the
    complementary-learning-systems claim that a replayed episode writes into slow weights what the fast state carried.
    In the 9B the first thing written was a format-bound habit, then (with two needs) a blind habit of resting.
-   Next: exploring starts (S7), so that the states in which the need discriminates keep appearing, and the
-   temperature shown as a number as an upper bound for what this setup can learn.
+   Exploring starts (S7) did not change that. Next (S8, running): the temperature and budget shown as numbers, as an
+   upper bound; if the slope stays flat even then, the limit is the learning procedure, not the information.
 3. **Need versus situation.** The critique of the emotion-concepts work (does a vector encode an emotion or the
    situation that correlates with it?) is answerable in a controlled world where need and situation vary
    independently: same status text with different budgets, same budget with different texts.
@@ -153,3 +158,4 @@ architecture is what a model organism is for.
 
 *Version history.* Version 1 (18 November 2026): sections 1–5 up to the steering result. Version 2 (26 November
 2026): second need in the world (section 2), results of S4–S6 and figure 4 (section 4), next steps updated.
+Version 2.1 (26 November 2026): result of S7 (exploring starts) in section 4, next steps updated.
