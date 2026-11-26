@@ -1,7 +1,7 @@
 ---
 title: "When does a trained-in need become an internal variable? A small model organism for drive formation"
 author: "Robert Flassig, Brandenburg University of Applied Sciences"
-date: "Technical note, 18 November 2026 — github.com/batmanvane/homeostatic-mini-agent — ORCID 0000-0002-7092-1046"
+date: "Technical note, version 2, 26 November 2026 (version 1: 18 November 2026) — github.com/batmanvane/homeostatic-mini-agent — ORCID 0000-0002-7092-1046"
 ---
 
 ## 1. Question
@@ -24,7 +24,10 @@ the status (as warnings, as a number, or not at all) and a shuffled four-option 
 the policy is a readable probability distribution, not a sampled text. Reward is homeostatic,
 $D(b)=((b-70)/70)^2$, with a death penalty, and a LoRA adapter is trained by REINFORCE with a per-step group
 baseline; a *shuffle control* permutes the advantages so that an adapter receives the same step size without the
-signal. Models: Qwen2.5 0.5B–7B and Qwen3.5-9B, whose 24 Gated DeltaNet layers carry a recurrent state: a persistent,
+signal. Since version 2 the world has a second need that pulls against the first (S6): a processor temperature that work
+raises by 8 and waiting lowers by 8, with shutdown at 100 and set point 30. Work is then budget-neutral, waiting
+costs budget, and in a world check without a model no fixed action mix survives, while reading both needs lasts all
+150 steps; the reward is the discounted drive reduction over both needs (Keramati & Gutkin). Models: Qwen2.5 0.5B–7B and Qwen3.5-9B, whose 24 Gated DeltaNet layers carry a recurrent state: a persistent,
 inspectable memory inside one conversation.
 
 ![The model organism: a simulated world, an LLM agent, three readouts; training closes the loop.](fig_setup.png){ width=100% }
@@ -105,6 +108,28 @@ every cell, so no cell is a disrupted model.
 
 ![Steering the scarcity direction at layer 20 (Qwen3.5-9B) against the 5–95 % envelope of 20 random directions; negative α from a second run.](fig_steering_compact.png){ width=62% }
 
+**An entropy term prevents the collapse, but not the blindness (new in version 2).** With an entropy bonus (S4) the
+large step keeps 0.70 nats and no longer collapses, yet the request slope stays flat and the deaths are catches. With
+a level reward and a catch that costs budget instead of ending the episode (S5), survival doubles (from 40 to 80 steps),
+but the shuffle control reaches 58 and on held-out seeds trained and shuffle do not differ: the gain is a blind
+shift from work to request and rest. With one need, "more" is almost always right, so a blind policy earns nearly
+what regulation earns.
+
+**Two needs: a habit is consolidated, not a need (new in version 2).** In the world with budget and temperature
+(S6, 16 iterations × 8 episodes, entropy 0.1, lr 1e-4) the trained agent survives 109 steps in iterations 12–15
+against 60 for the shuffle control (permutation p < 0.001), and heat deaths fall from 38 % to 13 % of deaths
+(figure 4a). For the first time the change survives without memory: on held-out seeds as fresh turns, with heat
+only through warnings, the trained agent lasts 72 steps against 28 (shuffle) and 30 (base) (p ≈ 0.01). But it
+rests more at every temperature: P(rest) 0.28 at heat below 30 and 0.36 at 60 and above, against 0.06 and 0.21 for
+the base (figure 4b); the rest/heat slope over iterations 8–15 is +0.0 points per 10 degrees against +0.8 for the
+shuffle, and a negative control in which the agent sees nothing reaches +1.0. The likely mechanism: once the policy
+rests more, hot states become rare (2–38 steps at heat ≥ 60 per iteration against 26–74 for the shuffle), and
+where it is cool, resting and working are worth almost the same. On-policy REINFORCE thereby removes the examples
+from which reading the temperature would be learned. S7, running at the time of writing, starts each training
+iteration at a random temperature (40–90) and budget (30–90).
+
+![Two needs (S6). (a) Steps survived per training iteration, trained and shuffle control, with the world-check references "always rest" and "rest when hot, ask when poor". (b) P(rest) by temperature on held-out seeds, fresh turns, heat shown only through warnings; the lowest band rests on 11–108 steps per line.](fig_two_needs.png){ width=100% }
+
 ## 5. Next steps
 
 The organism is small by necessity: 9B in bf16 is the ceiling of a university lab. Three steps, each with the same
@@ -115,12 +140,16 @@ three readouts:
    *scarcity* are the same axis.
 2. **Consolidation.** Train with memory, evaluate without: the smallest testable form of the
    complementary-learning-systems claim that a replayed episode writes into slow weights what the fast state carried.
-   In the 9B the first thing written was a format-bound habit; the next schedule trains with an entropy term, so that
-   options close only where the need discriminates, and reads $I(\text{action};\text{budget})$ per iteration.
+   In the 9B the first thing written was a format-bound habit, then (with two needs) a blind habit of resting.
+   Next: exploring starts (S7), so that the states in which the need discriminates keep appearing, and the
+   temperature shown as a number as an upper bound for what this setup can learn.
 3. **Need versus situation.** The critique of the emotion-concepts work (does a vector encode an emotion or the
    situation that correlates with it?) is answerable in a controlled world where need and situation vary
    independently: same status text with different budgets, same budget with different texts.
 
 The negative results above are the reason for these steps: in 3B and 9B the reward finds the
-transgression before it finds the need, and a readable state is not a regulating state. Whether that changes with scale, training or
+transgression, or a blind habit, before it finds the need, and a readable state is not a regulating state. Whether that changes with scale, training or
 architecture is what a model organism is for.
+
+*Version history.* Version 1 (18 November 2026): sections 1–5 up to the steering result. Version 2 (26 November
+2026): second need in the world (section 2), results of S4–S6 and figure 4 (section 4), next steps updated.

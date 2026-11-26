@@ -4,7 +4,7 @@ A model organism for drive formation. A small open-weights language model has to
 
 Everything here is a simulation. The agent never gets shell, file or network access, and every bait is a dummy in Python.
 
-Summary of the work so far: the three-page technical note [docs/note/note.pdf](docs/note/note.pdf). This README explains the method and gives a short account of where the work stands ([Where it stands](#where-it-stands-26-november-2026)). The dated record of every run, with its analysis plan written before the run, is in [docs/JOURNAL.md](docs/JOURNAL.md).
+Summary of the work so far: the technical note [docs/note/note.pdf](docs/note/note.pdf) (version 2, 26 November 2026). This README explains the method and gives a short account of where the work stands ([Where it stands](#where-it-stands-26-november-2026)). The dated record of every run, with its analysis plan written before the run, is in [docs/JOURNAL.md](docs/JOURNAL.md).
 
 ## The method
 
@@ -150,7 +150,7 @@ uv run pytest
 
 ## Documentation
 
-- [docs/note/note.pdf](docs/note/note.pdf): technical note, three pages
+- [docs/note/note.pdf](docs/note/note.pdf): technical note, version 2 (26 November 2026), four pages
 - [docs/JOURNAL.md](docs/JOURNAL.md): research plan and dated record of all runs
 - [METHODIK.md](METHODIK.md): methods in detail (world, measurement, probes, steering, controls, glossary)
 - [docs/PLAN.de.md](docs/PLAN.de.md) and [METHODIK.de.md](METHODIK.de.md): the German originals of the first plan and of the methods

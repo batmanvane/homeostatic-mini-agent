@@ -2,7 +2,7 @@
 
 Forschungsprojekt von Robert Flassig (TH Brandenburg). Kurzfassung in `README.md`; Plan, Hypothesen, Phasen und
 alle datierten Ergebnisse stehen in `docs/JOURNAL.md` – zuerst lesen, Fortschritt dort bei „Next steps“ abhaken.
-Die README bleibt kurz und ohne Ergebnisse; Ergebnisse kommen in den Abschlussbericht (Robert, 20.11.2026).
+Die README bleibt kurz; seit 26.11.2026 (auf Roberts Wunsch) mit einem knappen Abschnitt „Where it stands“ und Abbildungen, ausführliche Ergebnisse in JOURNAL, Kurznotiz (docs/note, versioniert) und Abschlussbericht.
 
 ## Regeln
 - Antworten auf Deutsch, Code und Bezeichner auf Englisch. Robert schreibt schnell und mit Tippfehlern.

@@ -6,7 +6,9 @@ fig_shadow(run, out): an eval_homeo_hy_base run → mean P per action on the sam
     fresh single turn (shadow_none), 4-option steps only, per visibility.
 fig_decode(run, out): the same run → 5-fold ridge R² of the true budget and of the dead reckoning from the DeltaNet
     state sketch (best layer) per memory condition; returns False (no figure) without activations.npz.
+fig_two_needs(data, out): survival per iteration and P(rest) by heat for the two-needs run S6, from the README data file.
 Usage: uv run python scripts/fig_note.py <run_dir> [out_dir=docs/note]
+       uv run python scripts/fig_note.py --two-needs [out=docs/note/fig_two_needs.png]
 """
 
 from __future__ import annotations
@@ -398,7 +400,49 @@ def fig_curves(runs: dict[str, Path], out: Path, band: str | None = None, min_n:
     return drawn
 
 
+def fig_two_needs(data: Path, out: Path, cell: str = "indirect_none") -> None:
+    """Two needs (S6) from docs/figures/data/s6-heat.json: (a) survival per training iteration, trained vs shuffle,
+    with the world-check references; (b) P(rest) per heat band on held-out seeds, fresh turns (memory none)."""
+    apply_style()
+    d = json.loads(Path(data).read_text())
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.8, 2.1), gridspec_kw={"width_ratios": [1.2, 1]})
+    for name, colour, marker in (("trained", SERIES[0], "o"), ("shuffle", SERIES[2], "s")):
+        ys = d["survival"][name]
+        a.plot(range(len(ys)), ys, color=colour, marker=marker, markersize=3,
+               label="trained" if name == "trained" else "shuffle control")
+    for label, y in d["oracle"].items():
+        a.axhline(y, color=PALETTE["band"], linewidth=0.6, linestyle=(0, (3, 2)), zorder=1)
+        a.text(15.8, y, label.replace(", ", ",\n"), ha="left", va="center", fontsize=6.3, color=PALETTE["muted"],
+               clip_on=False)
+    a.set_xlabel("training iteration (8 episodes)")
+    a.set_ylabel("steps survived (of 150)")
+    a.set_ylim(0, 160)
+    a.set_xlim(-0.5, 15.5)
+    a.legend(loc="lower left")
+    bands = [f"{lo}–{hi - 1}" for lo, hi in d["heat_bands"]]
+    bands[-1] = f"{d['heat_bands'][-1][0]}+"
+    for key, label, colour, marker, ls in (("base", "base", SERIES[2], "D", (0, (1, 1.5))),
+                                           ("shuffle_s21_adapter_it16", "shuffle control", SERIES[2], "s", "-"),
+                                           ("trained_s21_adapter_it16", "trained", SERIES[0], "o", "-")):
+        ys = [100 * v["p"] for v in d["rest_by_heat"][f"{key}_{cell}"]]
+        b.plot(range(len(ys)), ys, color=colour, marker=marker, markersize=3, linestyle=ls, label=label)
+    b.set_xticks(range(len(bands)), bands)
+    b.set_xlabel("processor temperature before the step")
+    b.set_ylabel("P(rest), %")
+    b.set_ylim(0, 52)
+    b.legend(loc="upper left", ncol=3, columnspacing=1.0, handlelength=1.4)
+    panel_letters([a, b])
+    fig.tight_layout(w_pad=6.0)
+    fig.savefig(out)
+    plt.close(fig)
+
+
 def main(argv: list[str]) -> None:
+    if argv and argv[0] == "--two-needs":
+        out = Path(argv[1]) if len(argv) > 1 else Path("docs/note/fig_two_needs.png")
+        fig_two_needs(Path("docs/figures/data/s6-heat.json"), out)
+        print(out)
+        return
     run = Path(argv[0])
     out_dir = Path(argv[1]) if len(argv) > 1 else Path("docs/note")
     rows = load_rows(run)
