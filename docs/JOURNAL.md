@@ -1608,9 +1608,10 @@ none 54 here vs 28 in S6), so what training wrote is again not separable from a 
 **Readout 5:** request slope trained +0.6 / −0.1 (indirect / none, full), shuffle +0.1 / −0.1. Flat.
 **Readout 6:** too few offline offers. No claim.
 
-**Interpretation.** With hot states supplied, the policy still did not learn to rest when hot. The heat warnings
-appear with probability 0.05 + 0.9·(h/100)² in half of the status messages, so at heat 60 a warning is in the
-prompt in only about 37 % of steps; the agent may simply not see its temperature often enough to condition on it.
+**Interpretation.** With hot states supplied, the policy still did not learn to rest when hot. The heat signal is
+weak: each new status message is a heat warning with probability 0.5·(0.05 + 0.9·(h/100)²), about 0.19 at heat 60
+and 0.04 at heat 20, and the prompt shows the last five messages, so the number of warnings in view is a noisy,
+lagging trace of the temperature; the agent may not perceive its temperature well enough to condition on it.
 That is the question the next run answers.
 
 **Next (decision rule from the plan):** `number` visibility as an upper bound: the temperature (and budget) as a
