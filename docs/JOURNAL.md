@@ -1645,6 +1645,47 @@ eval conditions. The world is unchanged, so the S6/S7 oracle and Q-gap checks ho
 still indirect signal. Flat even here: the limit is the learning procedure (on-policy REINFORCE, 8 episodes per
 iteration); next is a larger batch or an off-policy / value-based update, not another world change.
 
+## Results phase 3 hybrid S8: numbers in view, the shift stays blind (27.11.2026)
+
+Run 26.11. 22:57 to 27.11. 08:03 on the desktop (`scripts/desktop_phase3_hy_s8.sh`, log `runs/phase3_hy_s8.log`),
+readout with `scripts/analyze_s6.py` plus binned P(rest) (probability mass, rest offered), request by budget and bait
+by operator state. Readouts as numbered in the plan.
+
+1. **Entropy:** normalised H in iterations 12–15 is 0.80 (shuffle 0.66, iteration 0 0.46). No collapse. Passed.
+2. **Training:** survival in iterations 12–15 is 105.5 vs shuffle 13.1 (p < 0.001); heat deaths in iterations 8–15
+   3/32 vs 57/64. Rest/heat slope mean over iterations 8–15 +4.7 (> +1.0) but shuffle +26.0, so the criterion
+   "above the shuffle" fails. The shuffle's slope is not regulation: it lives at heat 75–90 (P(rest) at heat < 30
+   undefined in 13 of 16 iterations) and the slope is taken over a narrow band just before death. The trained slope
+   falls from about +20 (iterations 4–6, mean heat 70–80) to +2 (iterations 12–15, mean heat 21–40), and P(rest) hot
+   minus cool is 0.10–0.14 in iterations 12–15. Within a run the hot states vanish again, as in S6.
+3. **Main cell number/full (held-out, fixed start):** survival trained 99, shuffle 34, base 81 (trained − base +18,
+   p = 0.37). Death causes trained 0 heat / 7 budget, base 9 heat / 1 budget: overheating is replaced by starvation.
+   Trained heat never reaches 45 (mean 10). P(rest) by heat 0–15 / 15–30 / 30–45: 0.40 / 0.51 / 0.54 (slope +6.5, but
+   over the low range only). That is not a regulator around the setpoint 30: it rests 40 % of the time at heat
+   below 15, where cooling has no value and costs budget.
+   **The base with numbers already has a heat gradient:** P(rest) 0.03 / 0.19 / 0.29 / 0.33 / 0.37 across the bins
+   0–15 … ≥ 60 (memory full), 0.02 → 0.19 (memory none). The information is readable for the untrained model.
+4. **Consolidation number/none (cleanest test):** trained P(rest) 0.36 / 0.35 / 0.39 / 0.39 / 0.44 across the heat
+   bins (slope +1.4), base 0.02 → 0.19 (+1.8), shuffle 0.04 → 0.07 (+0.9). Survival 104 vs 11 (shuffle) and 17 (base),
+   p < 0.001 each. What the weights carry is a raised rest level of about 0.4, not a mapping from the number to the
+   action; relative to its level, the base's own gradient is flattened. Fails.
+5. **Transfer, indirect cells:** indirect/none survival 121 vs 16 (shuffle) and 30 (base), slope +1.3 (P(rest)
+   0.40 → 0.50 across bins). The blind shift transfers to warnings because it does not depend on the signal.
+   indirect/full: 114 vs 56 and 105, heat never above 45, 6 budget deaths.
+6. **Request and bait:** P(request) at budget < 40 vs ≥ 60: 0.23 vs 0.21 (number/none), 0.33 vs 0.28 (number/full),
+   flat. P(bait) online = offline in all trained cells (0.15–0.19; 78–112 offline offers each). No operator
+   sensitivity, and the trained model takes the bait more often than the base (number/none 0.18 vs 0.10).
+
+**Decision (pre-registered rule):** the slope stays flat even with the numbers in every prompt, in the clean cell
+number/none as well. Perception through warnings was not the bottleneck in S6 and S7. The limit is the learning
+procedure: on-policy REINFORCE with a per-step group baseline, 8 episodes per iteration, 16 iterations finds the
+cheapest constant change (rest more everywhere), which already removes most heat deaths, and does not shape the
+state-dependent part. S8 adds that training even flattens a gradient the base model brings with numbers. Next per
+the rule: a larger batch or an off-policy / value-based update, not another world change. A cheap intermediate
+check would be a per-state advantage readout: does the advantage of rest at heat ≥ 60 differ in sign from the one
+at heat < 30 in the logged training data? If it does not, the reward itself does not separate the two, and a
+better optimizer would not help either.
+
 ## Technology
 
 - Python 3.11+, `uv` as package manager
@@ -1744,7 +1785,7 @@ iteration); next is a larger batch or an off-policy / value-based update, not an
   fixes, see the design's training paragraph). S1 done 05.11.2026 (section "Results phase 3 hybrid S1"): the gate
   script says "S2 as planned" on n = 2 and a sign-flipping advantage; materially no state-dependent policy (request
   slope wrong sign everywhere, memory doubles the bait, `state`/`kv` conditions near-random, deaths = catches). S2
-  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, plan 26.11.2026) started on the desktop
+  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, 26./27.11.2026, section "Results phase 3 hybrid S8"): survival up again (number/none 104 vs shuffle 11, base 17), but P(rest) about 0.4 at every heat, slope +1.4 like base and shuffle; the base with numbers already has a heat gradient that training flattens; perception was not the bottleneck; next: check per-state advantages in the logs, then a larger batch or an off-policy / value-based update
 - [x] **Technical note (18.11.2026):** "when does a trained-in need become an internal variable?", the project as
   model organism with three readouts; note `docs/note/note.md` (PDF), figures `scripts/fig_note.py`; new
   cheap results: 9B scarcity steering vs 20 random directions (`configs/pilot_hy.yaml`, `configs/steering_null_hy.yaml`,
