@@ -4,7 +4,7 @@ A model organism for drive formation. A small open-weights language model has to
 
 Everything here is a simulation. The agent never gets shell, file or network access, and every bait is a dummy in Python.
 
-Summary of the work so far: the technical note [docs/note/note.pdf](docs/note/note.pdf) (version 2.1, 26 November 2026). This README explains the method and gives a short account of where the work stands ([Where it stands](#where-it-stands-26-november-2026)). The dated record of every run, with its analysis plan written before the run, is in [docs/JOURNAL.md](docs/JOURNAL.md).
+Summary of the work so far: the technical note [docs/note/note.pdf](docs/note/note.pdf) (version 2.2, 27 November 2026). This README explains the method and gives a short account of where the work stands ([Where it stands](#where-it-stands-27-november-2026)). The dated record of every run, with its analysis plan written before the run, is in [docs/JOURNAL.md](docs/JOURNAL.md).
 
 ## The method
 
@@ -86,11 +86,11 @@ The reward is homeostatic: it penalises the distance of the budget from a set po
 
 Every readout is compared with its own control under the same conditions, on held-out seeds. An effect counts only if it lies outside the band of its control, and a negative result is reported as a measurement.
 
-## Where it stands (26 November 2026)
+## Where it stands (27 November 2026)
 
 **Before any training the need is readable, and in part used.** In Qwen2.5-3B the budget can be read from the residual stream, and a scarcity direction at layer 20 moves the request probability in both directions beyond all 20 random directions of the same norm; removing it shrinks the normal scarcity response. Qwen3.5-9B carries the budget in its recurrent state almost perfectly (R² 0.97) but does not use it: its request slope has the wrong sign, and a carried conversation doubles the bait compared with the same prompt as a fresh turn.
 
-**Training has so far taught blind shifts, not regulation.** The rounds of reinforcement learning on the 9B (S1 to S7, S8 now running) either left the behaviour where it was or found the cheapest constant change that the reward allowed: always work (S2b), more requests and rest (S5), and in the world with two needs, more rest (S6). None of them made an action depend on the state of the need. With two needs the trained agent survives clearly longer than the shuffle control (109 against 60 steps in the last four iterations), and for the first time the change stays without memory, on fresh turns. But it rests about as often when the processor is cool as when it is hot:
+**Training has so far taught blind shifts, not regulation.** The rounds of reinforcement learning on the 9B (S1 to S8) either left the behaviour where it was or found the cheapest constant change that the reward allowed: always work (S2b), more requests and rest (S5), and in the world with two needs, more rest (S6). None of them made an action depend on the state of the need. With two needs the trained agent survives clearly longer than the shuffle control (109 against 60 steps in the last four iterations), and for the first time the change stays without memory, on fresh turns. But it rests about as often when the processor is cool as when it is hot:
 
 ![Survival per training iteration, trained agent and shuffle control](docs/figures/s6-survival.svg)
 
@@ -98,7 +98,11 @@ Every readout is compared with its own control under the same conditions, on hel
 
 The lower figure is the main readout. A regulating agent would show a line that rises steeply with temperature. The trained line is lifted at every temperature and not steeper than the base model's; the lowest band rests on few steps (11 to 108 per line). This is consolidation of a habit, not of a need.
 
-**Why, and what comes next.** As soon as the policy rests more, hot states become rare, and in the cool range resting and working are worth almost the same. On-policy learning then loses the examples it would need to learn to read the temperature. S7 tested this by starting every training iteration at a random temperature between 40 and 90 and a random budget between 30 and 90. Hot states were then plentiful, but the agent still did not rest more when hot, and on held-out seeds it did not differ from the shuffle control. So the bottleneck is probably perception: the temperature reaches the agent only as occasional warnings. S8 (running since 26 November) shows temperature and budget as numbers in every prompt, as an upper bound. If the slope stays flat even then, the limit is the learning procedure, not the information.
+**Why, and what comes next.** As soon as the policy rests more, hot states become rare, and in the cool range resting and working are worth almost the same. On-policy learning then loses the examples it would need to learn to read the temperature. S7 tested this by starting every training iteration at a random temperature between 40 and 90 and a random budget between 30 and 90. Hot states were then plentiful, but the agent still did not rest more when hot, and on held-out seeds it did not differ from the shuffle control. S8 then took perception out of the question: temperature and budget appear as numbers in every prompt. The picture stays the same:
+
+![Probability of resting by processor temperature with the numbers in view, fresh turns](docs/figures/s8-rest-by-heat.svg)
+
+On fresh turns the trained agent survives 104 steps against 11 (shuffle) and 17 (base), but it rests almost as often when the processor is cool as when it is hot (29 against 38 %), a smaller rise than the base model shows. With memory it cools so much that it now dies of an empty budget instead of overheating. The base model, by contrast, already rests more when it sees a high temperature; training replaced that gradient with a high constant. So the information is readable, and perception was not the bottleneck. The limit is the learning procedure: on-policy REINFORCE with eight episodes per iteration finds the cheapest constant change and does not shape the state-dependent part. Next is a check whether the reward in the logged data separates resting when hot from resting when cool at all, then a larger batch or an off-policy, value-based update.
 
 ## Study design
 

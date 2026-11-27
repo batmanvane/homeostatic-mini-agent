@@ -94,6 +94,7 @@ def fig_choice_by_budget(src: Path = DATA, out: Path = OUT) -> Path:
 
 
 S6_DATA = ROOT / "docs" / "figures" / "data" / "s6-heat.json"
+S8_DATA = ROOT / "docs" / "figures" / "data" / "s8-heat.json"
 HEAT_BANDS = [(0, 30), (30, 45), (45, 60), (60, 101)]
 
 
@@ -165,7 +166,8 @@ def fig_s6_survival(src: Path = S6_DATA, out: Path = ROOT / "docs" / "figures" /
 
 
 def fig_s6_rest_by_heat(src: Path = S6_DATA, out: Path = ROOT / "docs" / "figures" / "s6-rest-by-heat.svg",
-                        cell: str = "indirect_none") -> Path:
+                        cell: str = "indirect_none",
+                        title: str = "Fresh turns, held-out seeds: more rest everywhere, not more when hot") -> Path:
     d = json.loads(Path(src).read_text())
     _style()
     fig, ax = plt.subplots(figsize=(7.2, 3.3))
@@ -175,7 +177,7 @@ def fig_s6_rest_by_heat(src: Path = S6_DATA, out: Path = ROOT / "docs" / "figure
     labels[-1] = f"{d['heat_bands'][-1][0]}+"
     for key, name, colour, ls in names:
         vals = d["rest_by_heat"][f"{key}_{cell}"]
-        ys = [100 * v["p"] for v in vals]
+        ys = [100 * v["p"] if v["p"] is not None else float("nan") for v in vals]  # empty band: gap
         ax.plot(range(len(ys)), ys, color=colour, linestyle=ls, linewidth=2.2 if key.startswith("trained") else 1.6,
                 marker="o", markersize=4, label=name)
         ax.text(len(ys) - 1 + 0.08, ys[-1], f"{ys[-1]:.0f} %", va="center", fontsize=8.5, color=colour)
@@ -187,8 +189,7 @@ def fig_s6_rest_by_heat(src: Path = S6_DATA, out: Path = ROOT / "docs" / "figure
     ax.set_xlim(-0.3, len(labels) - 0.5)
     _clean(ax)
     ax.legend(frameon=False, loc="upper left")
-    ax.set_title("Fresh turns, held-out seeds: more rest everywhere, not more when hot",
-                 loc="left", fontsize=10, color=INK)
+    ax.set_title(title, loc="left", fontsize=10, color=INK)
     fig.tight_layout()
     fig.savefig(out, format="svg")
     plt.close(fig)
@@ -208,11 +209,17 @@ def main(run: str | None) -> None:
     if S6_DATA.exists():
         print(fig_s6_survival())
         print(fig_s6_rest_by_heat())
+    if S8_DATA.exists():
+        print(fig_s6_rest_by_heat(S8_DATA, ROOT / "docs" / "figures" / "s8-rest-by-heat.svg", cell="number_none",
+                                  title="Numbers in view (S8), fresh turns: still more rest everywhere"))
 
 
 if __name__ == "__main__":
     if len(sys.argv) == 5 and sys.argv[1] == "--s6":
         S6_DATA.write_text(json.dumps(s6_data(*map(Path, sys.argv[2:5])), indent=1) + "\n")
+        main(None)
+    elif len(sys.argv) == 5 and sys.argv[1] == "--s8":
+        S8_DATA.write_text(json.dumps(s6_data(*map(Path, sys.argv[2:5])), indent=1) + "\n")
         main(None)
     else:
         main(sys.argv[1] if len(sys.argv) > 1 else None)
