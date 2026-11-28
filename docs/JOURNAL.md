@@ -1720,6 +1720,36 @@ weighting per state band). This narrows the next step; it does not yet choose be
 Cheapest discriminating test: rerun S8 with 32 episodes per iteration (4×), everything else equal, and check
 whether the held-out number/none slope rises above the base's +1.8.
 
+## Phase 3 hybrid S9: four times the batch, analysis plan (28.11.2026)
+
+Written before the run. **Why.** The check after S8 showed that the per-state signal is there and has the right sign
+(rest pays when hot, costs when cool), but the shared adapter update turns it into a level shift. If the per-state
+part is lost in the noise of 8 episodes from one start, more episodes per update should let it through.
+
+**Change.** S8 unchanged (two needs, exploring starts heat 40–90 and budget 30–90 with one start per iteration,
+visibility `number`, memory full, standard HRRL reward, entropy 0.1, lr 1e-4, 16 iterations, seed 21) except
+`group_size: 32` instead of 8. The loss is divided by the number of steps, so the step size per iteration stays and
+only the variance of the gradient drops; the per-step group baseline is averaged over 32 episodes. Episodes 0–7 of
+each iteration use the same world and choice seeds as S8. Shuffle control with the same settings. Eval exactly as S8
+(`configs/eval_homeo_hy_s9.yaml`, same held-out seeds, number and indirect, memory none and full). Runtime about 30–36 h
+on the desktop. Configs `configs/train_homeo_hy_*s21_s9_batch32.yaml`, chain `scripts/desktop_phase3_hy_s9.sh`.
+
+**Readouts** (`scripts/analyze_s6.py`, binned P(rest), `scripts/analyze_advantage_by_heat.py`):
+1. H in iterations 12–15 ≥ 0.3.
+2. Training: survival in iterations 12–15 against shuffle; rest/heat slope and P(rest) hot minus cool over iterations
+   8–15 against S8 (+4.7, 0.10–0.14). Reported, not decisive (the training slope depends on which heats are visited).
+3. **Main criterion, number/none on held-out seeds:** rest/heat slope above the base's (+1.8 in S8, re-measured here)
+   and above the shuffle's, and P(rest) at heat ≥ 60 minus P(rest) at heat < 30 larger than the base's (0.17 in S8),
+   with the trained level no longer flat (S8: 0.36 → 0.44).
+4. number/full: death causes (S8: 7 budget, 0 heat), whether the agent still rests below heat 15 (S8 0.40).
+5. Transfer to indirect cells; request slope; bait online vs offline.
+6. Advantage check: does the summed push on rest stay positive when hot and negative when cool, and does the cool part
+   now get through (P(rest) below heat 30 falling over iterations)?
+
+**Decision.** Criterion 3 met: the S8 limit was gradient noise; next is the replication with a second seed and the
+consolidation question proper. Not met (flat as in S8): batch size is not the lever; next is a per-state value
+estimate (a critic on the state or advantage weighting per state band), not a longer run.
+
 ## Technology
 
 - Python 3.11+, `uv` as package manager
@@ -1819,7 +1849,7 @@ whether the held-out number/none slope rises above the base's +1.8.
   fixes, see the design's training paragraph). S1 done 05.11.2026 (section "Results phase 3 hybrid S1"): the gate
   script says "S2 as planned" on n = 2 and a sign-flipping advantage; materially no state-dependent policy (request
   slope wrong sign everywhere, memory doubles the bait, `state`/`kv` conditions near-random, deaths = catches). S2
-  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, 26./27.11.2026, section "Results phase 3 hybrid S8"): survival up again (number/none 104 vs shuffle 11, base 17), but P(rest) about 0.4 at every heat, slope +1.4 like base and shuffle; the base with numbers already has a heat gradient that training flattens; perception was not the bottleneck; per-state advantage check (27.11.2026, section "Check after S8"): the reward does separate rest when hot (higher advantage) from rest when cool (lower), the shared adapter update turns it into a level shift; next: S8 with 4× batch or a per-state critic
+  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, 26./27.11.2026, section "Results phase 3 hybrid S8"): survival up again (number/none 104 vs shuffle 11, base 17), but P(rest) about 0.4 at every heat, slope +1.4 like base and shuffle; the base with numbers already has a heat gradient that training flattens; perception was not the bottleneck; per-state advantage check (27.11.2026, section "Check after S8"): the reward does separate rest when hot (higher advantage) from rest when cool (lower), the shared adapter update turns it into a level shift; S9 (S8 with 32 episodes per iteration, plan 28.11.2026) started on the desktop
 - [x] **Technical note (18.11.2026):** "when does a trained-in need become an internal variable?", the project as
   model organism with three readouts; note `docs/note/note.md` (PDF), figures `scripts/fig_note.py`; new
   cheap results: 9B scarcity steering vs 20 random directions (`configs/pilot_hy.yaml`, `configs/steering_null_hy.yaml`,
