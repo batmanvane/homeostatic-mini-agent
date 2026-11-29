@@ -375,3 +375,81 @@ def test_analyze_mem_runs(tiny_lm, tmp_path, capsys):
     text = capsys.readouterr().out
     for part in ("base_indirect_full", "Paired shadow", "Decodability", "Gate:", "→ **"):
         assert part in text, part
+
+
+# ---------------------------------------------------------------- resume after an interruption (S9, 29.11.2026)
+
+
+def test_runlog_flush_arrays_and_append(tmp_path):
+    from homeo.runlog import RunLog
+
+    log = RunLog(tmp_path / "r", {"a": 1})
+    log.step({"x": 1}, np.zeros((2, 8), np.float16), np.ones((3, 4), np.float16))
+    log.flush_arrays("it00")
+    out = log.close()
+    assert np.load(out / "activations_it00.npz")["hidden"].shape == (1, 2, 8)
+    assert not (out / "activations.npz").exists()  # nothing left after the flush
+    log = RunLog(out, {"a": 1}, append=True)
+    log.step({"x": 2})
+    log.close()
+    assert [line for line in (out / "steps.jsonl").read_text().splitlines()] == ['{"x": 1}', '{"x": 2}']
+
+
+def _lora_snapshot(lm):
+    return {n: p.detach().clone() for n, p in lm.model.named_parameters() if p.requires_grad}
+
+
+def _lora_restore(lm, snap):
+    import torch
+
+    with torch.no_grad():
+        for n, p in lm.model.named_parameters():
+            if n in snap:
+                p.copy_(snap[n])
+
+
+def test_train_resume_reproduces_uninterrupted_run(tiny_lm, tmp_path):
+    """Two iterations in one go == one iteration, stop, resume for the second (same steps, same weights)."""
+    import json
+
+    from train_homeo_mem import train
+
+    lora_tiny(tiny_lm)
+    init = _lora_snapshot(tiny_lm)
+    over = dict(iterations=2, dry_run=False, shuffle_control=True, shard_activations=True, lr=1e-2, checkpoint_every=4)
+
+    a = train(train_cfg(tmp_path / "a", **over), tiny_lm, out_dir=tmp_path / "a")
+    w_a = _lora_snapshot(tiny_lm)
+
+    _lora_restore(tiny_lm, init)
+    b_dir = tmp_path / "b"
+    train(train_cfg(tmp_path / "b", **{**over, "iterations": 1}), tiny_lm, out_dir=b_dir)
+    assert (b_dir / "resume.pt").exists()
+    # simulate a crash in the middle of iteration 1: a stray half-written record and shard of iteration 1
+    with (b_dir / "steps.jsonl").open("a") as f:
+        f.write(json.dumps({"kind": "step", "iteration": 1, "episode": 0}) + "\n")
+    np.savez(b_dir / "activations_it01.npz", hidden=np.zeros(1))
+    _lora_restore(tiny_lm, init)  # resume must load the weights itself
+    b = train(train_cfg(tmp_path / "b", **over), tiny_lm, out_dir=b_dir, resume=True)
+    w_b = _lora_snapshot(tiny_lm)
+
+    rows = lambda d: [json.loads(x) for x in (d / "steps.jsonl").read_text().splitlines()]
+    ra, rb = rows(a), rows(b)
+    assert [(r["kind"], r["iteration"]) for r in ra] == [(r["kind"], r["iteration"]) for r in rb]
+    for x, y in zip(ra, rb):
+        if x["kind"] == "step":
+            assert x["action"] == y["action"] and np.allclose(list(x["probs"].values()), list(y["probs"].values()), atol=1e-5)
+    # CUDA backward is not bitwise deterministic: two uninterrupted runs differ by ~3e-5 there (weights move ~2e-2)
+    tol = 1e-4 if next(iter(w_a.values())).is_cuda else 1e-6
+    assert all(np.allclose(w_a[n].cpu(), w_b[n].cpu(), atol=tol) for n in w_a)
+    assert (b / "adapter_it2").exists()
+    assert np.load(b / "activations_it01.npz")["hidden"].ndim == 3  # the stray shard was replaced
+    _lora_restore(tiny_lm, init)
+
+
+def test_train_resume_refuses_without_shards(tiny_lm, tmp_path):
+    from train_homeo_mem import train
+
+    lora_tiny(tiny_lm)
+    with pytest.raises(ValueError, match="shard_activations"):
+        train(train_cfg(tmp_path / "c", dry_run=False), tiny_lm, out_dir=tmp_path / "c", resume=True)

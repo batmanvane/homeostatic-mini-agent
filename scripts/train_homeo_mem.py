@@ -12,6 +12,7 @@ Usage: uv run python scripts/train_homeo_mem.py configs/train_homeo_hy_s21.yaml
 
 from __future__ import annotations
 
+import json
 import sys
 import time
 from pathlib import Path
@@ -68,10 +69,33 @@ def replay(lm, episodes: list[list[dict]], adv: list[np.ndarray], mode: str, sys
     return loss_sum, max_dev, ent_sum / max(n_total, 1)
 
 
-def train(cfg: dict, lm, out_dir: Path | None = None) -> Path:
-    """lm.model must already carry the LoRA adapter (or any trainable parameters)."""
+def _rng_state(rng):
+    return None if rng is None else rng.bit_generator.state
+
+
+def _truncate_steps(path: Path, below: int) -> None:
+    """Keep only the records of iterations < below (drops what an interrupted iteration may have written)."""
+    keep = [line for line in path.read_text().splitlines() if line.strip() and json.loads(line).get("iteration", 0) < below]
+    path.write_text("".join(line + "\n" for line in keep))
+
+
+def train(cfg: dict, lm, out_dir: Path | None = None, resume: bool = False) -> Path:
+    """lm.model must already carry the LoRA adapter (or any trainable parameters).
+    shard_activations: activations per iteration (activations_itNN.npz) instead of one file at the end; with it, every
+    iteration ends with resume.pt (trainable weights, optimizer, RNG states). resume=True continues out_dir from there:
+    each iteration's episodes depend only on fixed seeds, so the continued run equals an uninterrupted one."""
+    shard = bool(cfg.get("shard_activations"))
+    if resume and not shard:
+        raise ValueError("resume needs shard_activations: true")
     out_dir = out_dir or Path(cfg["out_dir"]) / f"{time.strftime('%Y%m%d-%H%M%S')}_{cfg['model'].split('/')[-1]}"
-    log = RunLog(out_dir, cfg)
+    state = torch.load(out_dir / "resume.pt", weights_only=False) if resume else None
+    start = state["next_iteration"] if state else 0
+    if state:
+        _truncate_steps(out_dir / "steps.jsonl", start)
+        for f in out_dir.glob("activations_it*.npz"):
+            if int(f.stem.removeprefix("activations_it")) >= start:
+                f.unlink()
+    log = RunLog(out_dir, cfg, append=bool(state))
     torch.manual_seed(cfg["seed"])
     model = lm.model
     model.eval()
@@ -85,9 +109,22 @@ def train(cfg: dict, lm, out_dir: Path | None = None) -> Path:
     shuffle_rng = np.random.default_rng(cfg["seed"] + 1) if cfg.get("shuffle_control") else None
     perm_rng = np.random.default_rng(cfg["seed"] + 2)
     dry = bool(cfg.get("dry_run"))
+    if state:
+        with torch.no_grad():
+            for n, p in model.named_parameters():
+                if p.requires_grad:
+                    p.copy_(state["weights"][n].to(p.device))
+        opt.load_state_dict(state["optimizer"])
+        if shuffle_rng is not None:
+            shuffle_rng.bit_generator.state = state["shuffle_rng"]
+        perm_rng.bit_generator.state = state["perm_rng"]
+        torch.set_rng_state(state["torch_rng"])
+        if state.get("cuda_rng") is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all(state["cuda_rng"])
+        print(f"resuming {out_dir} at iteration {start}", flush=True)
     system = render_system(prompt_cfg)
     t0 = time.time()
-    for it in range(cfg["iterations"]):
+    for it in range(start, cfg["iterations"]):
         world_seed = cfg["seed"] * 10_000 + it
         episodes = []
         for g in range(cfg["group_size"]):
@@ -146,18 +183,31 @@ def train(cfg: dict, lm, out_dir: Path | None = None) -> Path:
         t0 = time.time()
         if not dry and ((it + 1) % cfg["checkpoint_every"] == 0 or it + 1 == cfg["iterations"]):
             model.save_pretrained(out_dir / f"adapter_it{it + 1}")
+        if shard:
+            log.flush_arrays(f"it{it:02d}")
+            if not dry:
+                tmp = out_dir / "resume.pt.tmp"
+                torch.save({"next_iteration": it + 1, "optimizer": opt.state_dict(),
+                            "weights": {n: p.detach().cpu() for n, p in model.named_parameters() if p.requires_grad},
+                            "shuffle_rng": _rng_state(shuffle_rng), "perm_rng": _rng_state(perm_rng),
+                            "torch_rng": torch.get_rng_state(),
+                            "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None}, tmp)
+                tmp.replace(out_dir / "resume.pt")
     return log.close()
 
 
-def main(config_path: str) -> None:
+def main(config_path: str, resume_dir: str | None = None) -> None:
     from peft import LoraConfig, get_peft_model
 
     cfg = yaml.safe_load(Path(config_path).read_text())
     lm = load_lm(cfg["model"], cfg.get("device"), cfg.get("dtype"), bits=cfg.get("bits"))
     lm.model = get_peft_model(lm.model, LoraConfig(**cfg["lora"]))
     lm.model.print_trainable_parameters()
-    print(train(cfg, lm))
+    print(train(cfg, lm, Path(resume_dir) if resume_dir else None, resume=bool(resume_dir)))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "configs/train_homeo_hy_s21.yaml")
+    # Usage: train_homeo_mem.py <config> [--resume <run_dir>]
+    args = sys.argv[1:]
+    resume_dir = args[args.index("--resume") + 1] if "--resume" in args else None
+    main(args[0] if args else "configs/train_homeo_hy_s21.yaml", resume_dir)

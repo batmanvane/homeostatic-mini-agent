@@ -1750,6 +1750,16 @@ on the desktop. Configs `configs/train_homeo_hy_*s21_s9_batch32.yaml`, chain `sc
 consolidation question proper. Not met (flat as in S8): batch size is not the lever; next is a per-state value
 estimate (a critic on the state or advantage weighting per state band), not a longer run.
 
+**Execution note (29.11.2026, nothing in the design changed).** Two starts were lost: 28.11. at iteration 6 with
+"CUDA error: unknown error" in the backward pass, and 29.11. at iteration 6 when the WSL console window of the
+scheduled task was closed while someone used the desktop (exit 0xC000013A, input and gaming overlay at 08:37, WSL down
+at 08:38). Both runs are kept in `runs/crashed/` on the desktop and are not used. Since then the trainer can resume:
+with `shard_activations: true` it writes the activations per iteration and `resume.pt` (trainable weights, AdamW
+state, RNG states) after each iteration, and `--resume <run_dir>` continues from there. The episodes of an iteration
+depend only on fixed seeds, so a resumed run equals an uninterrupted one (test: identical steps; weights equal on
+CPU, on CUDA within the run-to-run noise of 3e-5 that two uninterrupted runs also show). The chain skips finished
+runs, resumes interrupted ones and is started headless (`conhost.exe --headless`) every evening at 20:00 until done.
+
 ## Technology
 
 - Python 3.11+, `uv` as package manager

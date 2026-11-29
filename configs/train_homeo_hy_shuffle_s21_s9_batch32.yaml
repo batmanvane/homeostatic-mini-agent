@@ -33,6 +33,7 @@ iterations: 16
 group_size: 32
 max_steps: 150
 checkpoint_every: 4
+shard_activations: true
 shuffle_control: true
 dry_run: false
 world:
