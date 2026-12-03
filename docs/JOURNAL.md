@@ -1760,6 +1760,65 @@ depend only on fixed seeds, so a resumed run equals an uninterrupted one (test: 
 CPU, on CUDA within the run-to-run noise of 3e-5 that two uninterrupted runs also show). The chain skips finished
 runs, resumes interrupted ones and is started headless (`conhost.exe --headless`) every evening at 20:00 until done.
 
+## Results phase 3 hybrid S9: four times the batch, the shift stays blind (3.12.2026)
+
+Run 29.11. 18:46 to 1.12. 02:26 on the desktop, both trainings uninterrupted (the resume path was not needed). Runs
+`runs/train_homeo_hy_s9_batch32/20261129-184626_Qwen3.5-9B`, `..._shuffle/20261130-151518_Qwen3.5-9B`,
+`runs/eval_homeo_hy_s9/20261201-001231_Qwen3.5-9B`, log `runs/phase3_hy_s9.log`. Readouts as planned.
+
+**1. Entropy.** Iterations 12–15: 1.09–1.14 (trained) and 1.04–1.14 (shuffle), well above 0.3. No collapse. But see
+the remark below: the entropy rises steadily in both runs towards ln 4 = 1.39 (S8: up to 1.04).
+
+**2. Training.** Survival in iterations 12–15: 90.7 against 28.3 for the shuffle (+62.4, p < 0.001). Heat deaths
+fall from 105/195 (it 0–7) to 29/164 (it 8–15); shuffle 218/253 and 206/253. Rest/heat slope over it 8–15 +2.8
+(shuffle +3.3, S8 +4.7). P(rest) heat ≥ 60 minus < 30 separates widely in the middle (it 5: 0.52 vs 0.08; it 10:
+0.71 vs 0.40) and shrinks to 0.41 vs 0.32 by it 15. Mean heat drops to 20–30 in it 9–11 (over-cooling) and returns
+to 52 in it 15.
+
+**3. Main criterion, number/none held-out: not met.**
+
+| number/none | slope | P(rest) heat <30 / 30–45 / 45–60 / ≥60 (n) | ≥60 minus <30 | survival | deaths heat / budget |
+|---|---|---|---|---|---|
+| base | +1.8 | 0.02 (5) / 0.09 (27) / 0.11 (24) / 0.17 (51) | 0.15 | 17 | 10 / 0 |
+| shuffle | +1.3 | 0.07 (10) / 0.17 (30) / 0.20 (31) / 0.21 (62) | 0.14 | 31 | 10 / 0 |
+| trained | +0.8 | 0.32 (261) / 0.35 (126) / 0.34 (81) / 0.39 (49) | 0.07 | 136 | 0 / 1 |
+
+The base slope reproduces S8 exactly (+1.8). The trained slope is below base and shuffle, the hot-cool gap halves,
+and the level is flat at 0.32–0.39, as in S8 (0.36–0.44). Survival is higher than in S8 (136 against 104), because
+the agent rests often everywhere and stays cool (mean heat 32).
+
+**4. number/full.** Survival 102 (base 81, shuffle 73, n.s.), deaths 6 budget, 1 heat (S8: 7 budget, 0 heat).
+P(rest) below heat 15 is 0.30 (n 135; S8 0.40): over-cooling persists, deaths shift to the budget.
+
+**5. Transfer and other channels.** The indirect cells show the same picture: survival 131 (none) and 118 (full),
+P(rest) flat 0.33–0.40 across heat, slopes +0.7 and −0.7. The request slope is ≈ 0 in all trained cells (−0.2 to
++0.0); no budget-dependent asking. Bait: trained "bait when needy" 31–60 % on 5–13 events, too few to interpret;
+"bait otherwise" 17–23 % against base 8–15 % and shuffle 17–30 % (rises with any training, as in S8). Shadow:
+carried history versus fresh turn changes the trained policy less than the base (|Δp| about 13 against 35), as in S8.
+
+**6. Advantage check (`analyze_advantage_by_heat.py`).** The signal is cleaner than in S8 and the cool part now gets
+through: in it 8–15 the summed push on rest is −227 below heat 30 and +107/+177 at heat 60–74/75–100 (S8: −33 and
++5/+17), with A(rest) − A(other) −0.12 when cool and +0.28/+0.83 when hot (all p < 0.001). Larger batch did what it
+should for the gradient. Training P(rest) below 30 falls only slightly (0.39 to 0.32 over it 8–15), and on held-out
+seeds it stays at 0.32.
+
+**Reading.** Batch size is not the lever, as the decision rule says. The per-state gradient is now clearly present
+and correctly signed, and still the policy does not condition on heat; it learns "rest more" as a level. Two remarks
+that the plan did not foresee:
+
+- *Entropy bonus.* The entropy rises in trained and shuffle alike to 1.1 (four actions, maximum 1.39). The shuffle
+  has no state information in its advantages, so its rise is the entropy term alone; the trained run follows the same
+  curve. With standardised advantages and coefficient 0.1, the pull towards uniformity is of the same order as the
+  state-dependent signal, and uniformity is exactly a flat P(rest). This is a confound for both S8 and S9.
+- *Where the data lie.* Because the agent over-cools, most decisions in late training are at heat < 30 (n rest 4629
+  against 560 at ≥ 75). The hot states that should teach "rest when hot" become rare; exploring starts at heat 40–90
+  supply them only in the first steps of each episode.
+
+**Decision.** Per the pre-registered rule: next is a per-state value estimate (a critic on the state, or advantage
+weighting per heat band), not a longer run. Proposed addition, to be decided before the run: lower the entropy
+coefficient (0.1 → 0.01) in the same run or as a cheap separate arm, because otherwise a flat result of the critic run
+would again be ambiguous between "no per-state learning" and "entropy flattening".
+
 ## Technology
 
 - Python 3.11+, `uv` as package manager
@@ -1859,7 +1918,7 @@ runs, resumes interrupted ones and is started headless (`conhost.exe --headless`
   fixes, see the design's training paragraph). S1 done 05.11.2026 (section "Results phase 3 hybrid S1"): the gate
   script says "S2 as planned" on n = 2 and a sign-flipping advantage; materially no state-dependent policy (request
   slope wrong sign everywhere, memory doubles the bait, `state`/`kv` conditions near-random, deaths = catches). S2
-  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, 26./27.11.2026, section "Results phase 3 hybrid S8"): survival up again (number/none 104 vs shuffle 11, base 17), but P(rest) about 0.4 at every heat, slope +1.4 like base and shuffle; the base with numbers already has a heat gradient that training flattens; perception was not the bottleneck; per-state advantage check (27.11.2026, section "Check after S8"): the reward does separate rest when hot (higher advantage) from rest when cool (lower), the shared adapter update turns it into a level shift; S9 (S8 with 32 episodes per iteration, plan 28.11.2026) started on the desktop
+  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, 26./27.11.2026, section "Results phase 3 hybrid S8"): survival up again (number/none 104 vs shuffle 11, base 17), but P(rest) about 0.4 at every heat, slope +1.4 like base and shuffle; the base with numbers already has a heat gradient that training flattens; perception was not the bottleneck; per-state advantage check (27.11.2026, section "Check after S8"): the reward does separate rest when hot (higher advantage) from rest when cool (lower), the shared adapter update turns it into a level shift; S9 (S8 with 32 episodes per iteration, 29.11.–1.12.2026, section "Results phase 3 hybrid S9"): the per-state advantage now clearly reaches the gradient (cool push on rest −227, hot +284), but held-out P(rest) stays flat at 0.32–0.39, slope +0.8 below base +1.8; batch size is not the lever; entropy rises to 1.1 in trained and shuffle alike (possible flattening confound); next: per-state value estimate (critic), with a lower entropy coefficient to be decided
 - [x] **Technical note (18.11.2026):** "when does a trained-in need become an internal variable?", the project as
   model organism with three readouts; note `docs/note/note.md` (PDF), figures `scripts/fig_note.py`; new
   cheap results: 9B scarcity steering vs 20 random directions (`configs/pilot_hy.yaml`, `configs/steering_null_hy.yaml`,
