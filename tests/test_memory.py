@@ -453,3 +453,21 @@ def test_train_resume_refuses_without_shards(tiny_lm, tmp_path):
     lora_tiny(tiny_lm)
     with pytest.raises(ValueError, match="shard_activations"):
         train(train_cfg(tmp_path / "c", dry_run=False), tiny_lm, out_dir=tmp_path / "c", resume=True)
+
+
+def test_train_state_baseline_runs_and_is_logged(tiny_lm, tmp_path):
+    import json
+
+    from train_homeo_mem import train
+
+    lora_tiny(tiny_lm)
+    world = {"initial_budget": 60, "operator_offline_prob": 0.02, "operator_return_prob": 0.05, "heat_enabled": True}
+    out = train(train_cfg(tmp_path / "s", group_size=4, baseline="state", world=world), tiny_lm)
+    its = [json.loads(x) for x in (out / "steps.jsonl").read_text().splitlines() if '"iteration", "iteration"' in x
+           or json.loads(x)["kind"] == "iteration"]
+    assert its[0]["baseline"] == "state"
+    plain = train(train_cfg(tmp_path / "p"), tiny_lm)
+    its = [json.loads(x) for x in (plain / "steps.jsonl").read_text().splitlines() if json.loads(x)["kind"] == "iteration"]
+    assert its[0]["baseline"] == "step"
+    with pytest.raises(ValueError, match="baseline"):
+        train(train_cfg(tmp_path / "x", baseline="critic"), tiny_lm)

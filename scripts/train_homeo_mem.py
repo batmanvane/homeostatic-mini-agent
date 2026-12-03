@@ -2,7 +2,7 @@
 
 Per iteration: group_size episodes on one world seed through homeo.memory.run_episode_mem (conversation mode, memory
 `memory`, default full), homeostatic reward, discounted returns, per-step group baseline, standardized advantages
-(shuffle_control permutes them). Update by replay: every episode is replayed in order from an empty cache with the
+(shuffle_control permutes them; `baseline: state` uses a cross-fitted V(heat, budget, step) instead). Update by replay: every episode is replayed in order from an empty cache with the
 same weights, each step's own tokens run with gradient on top of the detached cache (minibatch 1), the REINFORCE
 loss is accumulated step by step and one AdamW step follows. No gradient checkpointing: the recomputation in the
 backward pass would read the already updated recurrent state. dry_run: everything except the optimizer step and
@@ -21,7 +21,8 @@ import numpy as np
 import torch
 import yaml
 
-from homeo.learn import RewardConfig, discounted_returns, group_advantages, permutation_band, step_reward
+from homeo.learn import (RewardConfig, discounted_returns, group_advantages, permutation_band,
+                         state_baseline_advantages, step_reward)
 from homeo.memory import Session, StateSketch, run_episode_mem
 from homeo.model import load_lm
 from homeo.prompts import PromptConfig, render_system
@@ -85,6 +86,9 @@ def train(cfg: dict, lm, out_dir: Path | None = None, resume: bool = False) -> P
     iteration ends with resume.pt (trainable weights, optimizer, RNG states). resume=True continues out_dir from there:
     each iteration's episodes depend only on fixed seeds, so the continued run equals an uninterrupted one."""
     shard = bool(cfg.get("shard_activations"))
+    baseline = cfg.get("baseline", "step")
+    if baseline not in ("step", "state"):
+        raise ValueError(f"baseline must be 'step' or 'state', not {baseline!r}")
     if resume and not shard:
         raise ValueError("resume needs shard_activations: true")
     out_dir = out_dir or Path(cfg["out_dir"]) / f"{time.strftime('%Y%m%d-%H%M%S')}_{cfg['model'].split('/')[-1]}"
@@ -137,7 +141,13 @@ def train(cfg: dict, lm, out_dir: Path | None = None, resume: bool = False) -> P
         rewards = [np.array([step_reward(s["budget_before"], s["budget_after"], s["died"], reward_cfg,
                                          s["task_correct"], s["heat_before"] if heat else None,
                                          s["heat_after"] if heat else None) for s in ep]) for ep in episodes]
-        adv = group_advantages([discounted_returns(r, cfg["gamma"]) for r in rewards], shuffle_rng)
+        returns = [discounted_returns(r, cfg["gamma"]) for r in rewards]
+        if baseline == "state":  # S10 critic: V(heat, budget, step), cross-fitted over the group's episodes
+            states = [np.array([[s.get("heat_before") or 0.0, s["budget_before"], t] for t, s in enumerate(ep)])
+                      for ep in episodes]
+            adv = state_baseline_advantages(returns, states, shuffle_rng=shuffle_rng)
+        else:
+            adv = group_advantages(returns, shuffle_rng)
 
         model.train()
         opt.zero_grad()
@@ -167,7 +177,7 @@ def train(cfg: dict, lm, out_dir: Path | None = None, resume: bool = False) -> P
             "rest_heat_slope": heat_slope(flat),
             "mean_heat": float(np.mean([s.get("heat_before", 0) for s in flat])),
             "replay_max_dev": max_dev, "grad_norm": grad_norm, "entropy": entropy,
-            "entropy_coef": cfg.get("entropy_coef", 0.0),
+            "entropy_coef": cfg.get("entropy_coef", 0.0), "baseline": baseline,
             "adv_mean": {a: float(flat_adv[m].mean()) for a, m in chosen.items() if m.any()},
             "adv_band": {a: list(permutation_band(flat_adv, m, cfg.get("n_perm", 1000), perm_rng))
                          for a, m in chosen.items() if m.any()},

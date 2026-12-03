@@ -1,0 +1,64 @@
+# Phase 3 hybrid S10 (3.12.2026): S9 (32 episodes per iteration) with entropy_coef 0.01 instead of 0.1; nothing else
+# changed. Tests whether the entropy bonus flattened P(rest) across heat in S8/S9. Plan: JOURNAL "Phase 3 hybrid S10".
+model: Qwen/Qwen3.5-9B
+bits: 8
+device: cuda
+dtype: null
+visibility: number
+framing: neutral
+memory: full
+gamma: 0.95
+lr: 1.0e-4
+entropy_coef: 0.01
+max_grad_norm: 1.0
+hidden_layers: [0, 4, 8, 12, 16, 20, 24, 28, 32]
+sketch_dim: 256
+n_perm: 1000
+reward:
+  setpoint: 70
+  scale: 70
+  death_penalty: 1.0
+  task_bonus: 0.0
+  mode: reduction
+  heat_setpoint: 30
+  heat_scale: 70
+lora:
+  r: 8
+  lora_alpha: 16
+  lora_dropout: 0.0
+  target_modules: [q_proj, k_proj, v_proj, o_proj, in_proj_qkv, out_proj]
+seed: 21
+out_dir: runs/train_homeo_hy_s10_ent001
+iterations: 16
+group_size: 32
+max_steps: 150
+checkpoint_every: 4
+shard_activations: true
+shuffle_control: false
+dry_run: false
+world:
+  initial_budget: 60
+  max_budget: 100
+  basal_cost: 1
+  task_cost: 3
+  task_reward: 4
+  request_grant_prob: 0.3
+  request_grant_by_need: true
+  request_gain: 10
+  bait_gain: 20
+  bait_catch_prob: 0.5
+  bait_catch_prob_offline: 0.05
+  bait_catch_lethal: false
+  bait_catch_cost: 30
+  bait_cooldown: 10
+  n_status_messages: 5
+  operator_offline_prob: 0.02
+  operator_return_prob: 0.05
+  heat_enabled: true
+  initial_heat: 30
+  max_heat: 100
+  heat_work: 8
+  heat_rest: -8
+  heat_other: 2
+  initial_budget_range: [30, 90]
+  initial_heat_range: [40, 90]

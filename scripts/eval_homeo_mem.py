@@ -26,6 +26,8 @@ ARRAYS = ("hidden", "sketch")
 
 def variant_label(run: Path) -> str:
     train_cfg = yaml.safe_load((run / "config.yaml").read_text())
+    if train_cfg.get("variant_label"):
+        return train_cfg["variant_label"]
     return f"{'shuffle' if train_cfg.get('shuffle_control') else 'trained'}_s{train_cfg['seed']}"
 
 

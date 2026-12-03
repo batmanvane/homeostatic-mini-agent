@@ -1,13 +1,15 @@
 """Per-state advantage check: does the (recomputed, unshuffled) group advantage separate rest when hot from rest when cool?"""
-# Usage: uv run python scripts/analyze_advantage_by_heat.py runs/<train run>/*/steps.jsonl [...]
+# Usage: uv run python scripts/analyze_advantage_by_heat.py [--state] runs/<train run>/*/steps.jsonl [...]
+# --state: recompute with the S10 state baseline V(heat, budget, step) instead of the per-step group baseline
 import json, sys
 from collections import defaultdict
 import numpy as np
 sys.path.insert(0, "src")
-from homeo.learn import discounted_returns, group_advantages
+from homeo.learn import discounted_returns, group_advantages, state_baseline_advantages
 BINS = [(0, 30), (30, 45), (45, 60), (60, 75), (75, 101)]
 rng = np.random.default_rng(0)
-for path in sys.argv[1:]:
+STATE = "--state" in sys.argv
+for path in [a for a in sys.argv[1:] if a != "--state"]:
     rows = [json.loads(l) for l in open(path) if l.strip()]
     rows = [r for r in rows if r.get("kind", "step") == "step"]
     by_it = defaultdict(lambda: defaultdict(list))
@@ -17,7 +19,11 @@ for path in sys.argv[1:]:
     for it, eps in by_it.items():
         eps = [sorted(e, key=lambda r: r["step"]) for _, e in sorted(eps.items())]
         rets = [discounted_returns([r["reward"] for r in e], 0.95) for e in eps]
-        advs = group_advantages(rets)
+        if STATE:
+            sts = [np.array([[r["heat_before"], r["budget_before"], t] for t, r in enumerate(e)]) for e in eps]
+            advs = state_baseline_advantages(rets, sts)
+        else:
+            advs = group_advantages(rets)
         for e, a in zip(eps, advs):
             for r, ai in zip(e, a):
                 if "rest" in r["menu"]:

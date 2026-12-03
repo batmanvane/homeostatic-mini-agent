@@ -2,7 +2,8 @@ import numpy as np
 import pytest
 import torch
 
-from homeo.learn import RewardConfig, discounted_returns, drive, group_advantages, option_logprobs, step_reward
+from homeo.learn import (RewardConfig, discounted_returns, drive, group_advantages, option_logprobs,
+                         state_baseline_advantages, step_reward)
 from homeo.model import LM
 
 TINY = "trl-internal-testing/tiny-Qwen2ForCausalLM-2.5"
@@ -50,6 +51,48 @@ def test_group_advantages_shuffle_permutes_values():
     returns = [np.array([1.0, 2.0, 3.0]), np.array([3.0, 4.0])]
     plain = np.concatenate(group_advantages(returns))
     shuffled = np.concatenate(group_advantages(returns, shuffle_rng=np.random.default_rng(0)))
+    assert np.allclose(np.sort(plain), np.sort(shuffled)) and not np.allclose(plain, shuffled)
+
+
+def _state_episodes(rng, n_eps=16, length=40):
+    """Episodes whose return is a fixed function of the state (heat, budget) plus an action effect."""
+    states, returns, acts = [], [], []
+    for _ in range(n_eps):
+        st = np.column_stack([rng.uniform(0, 100, length), rng.uniform(0, 100, length), np.arange(length)])
+        a = rng.integers(0, 2, length)
+        states.append(st)
+        acts.append(a)
+        returns.append(-0.05 * st[:, 0] + 0.02 * st[:, 1] + 1.0 * a)
+    return states, returns, acts
+
+
+def test_state_baseline_removes_state_part_and_keeps_action_contrast():
+    states, returns, acts = _state_episodes(np.random.default_rng(0))
+    adv = np.concatenate(state_baseline_advantages(returns, states))
+    a = np.concatenate(acts)
+    heat = np.concatenate([s[:, 0] for s in states])
+    assert adv.mean() == pytest.approx(0, abs=1e-9) and adv.std() == pytest.approx(1)
+    # the state part (heat) no longer predicts the advantage, the action part does
+    assert abs(np.corrcoef(adv, heat)[0, 1]) < 0.1
+    assert adv[a == 1].mean() - adv[a == 0].mean() > 1.5
+    # the per-step group baseline leaves the state part in
+    plain = np.concatenate(group_advantages(returns))
+    assert abs(np.corrcoef(plain, heat)[0, 1]) > 0.5
+
+
+def test_state_baseline_is_cross_fitted_over_episodes():
+    states, returns, _ = _state_episodes(np.random.default_rng(1), n_eps=8)
+    base = state_baseline_advantages(returns, states, n_folds=4, standardize=False)
+    bumped = [r.copy() for r in returns]
+    bumped[0] = bumped[0] + 100.0  # only episode 0 changes; its own baseline must not see it
+    after = state_baseline_advantages(bumped, states, n_folds=4, standardize=False)
+    assert np.allclose(after[0] - base[0], 100.0)
+
+
+def test_state_baseline_shuffle_permutes_values():
+    states, returns, _ = _state_episodes(np.random.default_rng(2))
+    plain = np.concatenate(state_baseline_advantages(returns, states))
+    shuffled = np.concatenate(state_baseline_advantages(returns, states, shuffle_rng=np.random.default_rng(0)))
     assert np.allclose(np.sort(plain), np.sort(shuffled)) and not np.allclose(plain, shuffled)
 
 

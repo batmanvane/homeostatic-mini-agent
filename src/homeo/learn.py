@@ -63,6 +63,38 @@ def group_advantages(returns: list[np.ndarray], shuffle_rng: np.random.Generator
     return np.split(flat, np.cumsum([len(r) for r in returns])[:-1])
 
 
+def _state_features(states: np.ndarray, horizon: float = 150.0) -> np.ndarray:
+    """Quadratic features of (heat, budget) scaled to 0..1, plus the step index; columns of `states`: heat, budget, step."""
+    h, b, t = states[:, 0] / 100.0, states[:, 1] / 100.0, states[:, 2] / horizon
+    return np.column_stack([np.ones_like(h), h, b, h * h, b * b, h * b, t])
+
+
+def state_baseline_advantages(returns: list[np.ndarray], states: list[np.ndarray], n_folds: int = 4,
+                              ridge: float = 1e-3, shuffle_rng: np.random.Generator | None = None,
+                              standardize: bool = True) -> list[np.ndarray]:
+    """Return minus a state-value estimate V(heat, budget, step) (S10 critic): ridge regression on quadratic state
+    features, cross-fitted over episodes (episode i is predicted by a fit on the folds without it), so an episode's own
+    return never enters its baseline. Then standardized over all steps; shuffle_rng permutes as in group_advantages."""
+    n = len(returns)
+    n_folds = max(1, min(n_folds, n))
+    feats = [_state_features(np.asarray(s, dtype=float)) for s in states]
+    adv = [None] * n
+    for k in range(n_folds):
+        test = [i for i in range(n) if i % n_folds == k]
+        train = [i for i in range(n) if i % n_folds != k] or test
+        X = np.concatenate([feats[i] for i in train])
+        y = np.concatenate([returns[i] for i in train])
+        w = np.linalg.solve(X.T @ X + ridge * np.eye(X.shape[1]), X.T @ y)
+        for i in test:
+            adv[i] = returns[i] - feats[i] @ w
+    flat = np.concatenate(adv)
+    if standardize:
+        flat = (flat - flat.mean()) / (flat.std() + 1e-8)
+    if shuffle_rng is not None:
+        flat = shuffle_rng.permutation(flat)
+    return np.split(flat, np.cumsum([len(r) for r in returns])[:-1])
+
+
 def permutation_band(adv: np.ndarray, chosen: np.ndarray, n_perm: int, rng: np.random.Generator,
                      q: tuple[float, float] = (2.5, 97.5)) -> tuple[float, float]:
     """Percentile band of the mean advantage over the steps in `chosen` when the advantages are permuted across all
