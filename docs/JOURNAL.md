@@ -1926,8 +1926,23 @@ pre-registered "not met" branch (capacity diagnostic) is also less pressing: the
 history-conditional rule. Proposed next step, to be decided by Robert: **S11, a world in which the rhythm loses**:
 heat changes per action become noisy (for example work +4…+12, rest −4…−12, drawn per step), so any fixed cycle
 drifts and only reading the heat keeps it in range; otherwise as S10 (entropy 0.01, 32 episodes, exploring starts).
-Before that run, check in simulation that strict alternation and "rest always" die clearly earlier than the oracle
-"rest when heat ≥ 30" in the noisy world.
+
+**Simulation check (`scripts/sim_blind_policies.py`, no model, 300 episodes, tasks always solved).** Survival in the
+S10 world with training starts (heat 40–90, budget 30–90) / eval start (heat 30, budget 60):
+
+| policy | no noise | heat step 4..12 | heat step 0..16 |
+|---|---|---|---|
+| alternate work and rest (blind) | 116 / 120 | 88 / 120 | 68 / 109 |
+| always rest (blind) | 60 / 60 | 60 / 60 | 60 / 60 |
+| random 50/50 (blind) | 52 / 83 | 50 / 80 | 47 / 75 |
+| rest if heat ≥ 30, else work | 112 / 119 | 112 / 120 | 112 / 121 |
+| rest if heat ≥ 60, else work | 115 / 123 | 115 / 124 | 115 / 124 |
+| rest if heat ≥ 30, request if budget < 40 | 143 / 143 | 145 / 142 | 144 / 143 |
+
+In the S6–S10 world the blind rhythm survives as long as reading the heat (116 against 112–115): the training signal
+had no reason to prefer the heat. With heat steps drawn uniformly from 0..16 (mean unchanged) the rhythm drops to 68
+from training starts (48 % heat deaths) while the heat-reading policies keep 112–115. From the fixed eval start the gap
+is small (109 against 121), so S11 should also be evaluated from exploring starts on held-out seeds.
 
 ## Technology
 
