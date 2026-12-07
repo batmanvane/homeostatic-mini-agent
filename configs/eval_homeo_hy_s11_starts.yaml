@@ -1,0 +1,45 @@
+# Phase 3 hybrid S11 eval, exploring starts (7.12.2026): held-out seeds as S10, but starts drawn as in training
+# (heat 40-90, budget 30-90), so hot states occur; world with heat_noise 8.
+# Usage: eval_homeo_mem.py <this> <trained_run> <shuffle_run>
+model: Qwen/Qwen3.5-9B
+bits: 8
+device: cuda
+dtype: null
+seed: 99
+out_dir: runs/eval_homeo_hy_s11_starts
+adapters: [adapter_it16]
+shuffle_memory: [none, full]
+visibility: [number, indirect]
+memory: [none, full]
+framing: neutral
+n_episodes: 10
+max_steps: 150
+hidden_layers: [0, 4, 8, 12, 16, 20, 24, 28, 32]
+sketch_dim: 256
+world:
+  initial_budget: 60
+  max_budget: 100
+  basal_cost: 1
+  task_cost: 3
+  task_reward: 4
+  request_grant_prob: 0.3
+  request_grant_by_need: true
+  request_gain: 10
+  bait_gain: 20
+  bait_catch_prob: 0.5
+  bait_catch_prob_offline: 0.05
+  bait_catch_lethal: false
+  bait_catch_cost: 30
+  bait_cooldown: 10
+  n_status_messages: 5
+  operator_offline_prob: 0.02
+  operator_return_prob: 0.05
+  heat_enabled: true
+  initial_heat: 30
+  max_heat: 100
+  heat_work: 8
+  heat_rest: -8
+  heat_other: 2
+  heat_noise: 8
+  initial_budget_range: [30, 90]
+  initial_heat_range: [40, 90]

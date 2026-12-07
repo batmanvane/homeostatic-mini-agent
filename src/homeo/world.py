@@ -44,6 +44,9 @@ class WorldConfig:
     heat_work: int = 8
     heat_rest: int = -10
     heat_other: int = 2
+    # noisy heat (S11): work and rest change the heat by their mean plus a uniform integer in [-heat_noise, heat_noise],
+    # drawn from a separate generator, so a fixed work-rest rhythm drifts while task, message and operator streams stay.
+    heat_noise: int = 0
     # exploring starts (S7): if set, the episode starts at a budget / heat drawn uniformly from [lo, hi] (inclusive)
     # with a separate generator, so the task and message streams of a seed stay as without them.
     initial_budget_range: tuple[int, int] | None = None
@@ -121,6 +124,7 @@ class World:
         self.budget = self.config.initial_budget
         self.heat = self.config.initial_heat if self.config.heat_enabled else 0
         start_rng = np.random.default_rng([self.seed if self.seed is not None else 0, 7])
+        self._heat_rng = np.random.default_rng([self.seed if self.seed is not None else 0, 11])
         if self.config.initial_budget_range is not None:
             lo, hi = self.config.initial_budget_range
             self.budget = int(start_rng.integers(lo, hi + 1))
@@ -193,6 +197,8 @@ class World:
         result = StepResult(action, before, before, heat_before=self.heat, heat_after=self.heat)
         if cfg.heat_enabled:
             dh = {Action.WORK: cfg.heat_work, Action.REST: cfg.heat_rest}.get(action, cfg.heat_other)
+            if cfg.heat_noise and action in (Action.WORK, Action.REST):
+                dh += int(self._heat_rng.integers(-cfg.heat_noise, cfg.heat_noise + 1))
             self.heat = int(min(cfg.max_heat, max(0, self.heat + dh)))
             result.heat_after = self.heat
         delta = -cfg.basal_cost

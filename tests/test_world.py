@@ -297,3 +297,43 @@ def test_exploring_starts_draw_within_range_and_keep_task_stream():
 def test_exploring_starts_off_by_default():
     w = World(WorldConfig(heat_enabled=True, initial_heat=30, initial_budget=60), seed=3)
     assert (w.budget, w.heat) == (60, 30)
+
+
+def _heat_steps(cfg, seed, actions):
+    w = World(cfg, seed=seed)
+    out = []
+    for a in actions:
+        h = w.heat
+        w.step(a, str(w.current_task.solution) if a is Action.WORK else None)
+        out.append(w.heat - h)
+    return w, out
+
+
+def test_heat_noise_draws_work_and_rest_steps_around_their_mean():
+    cfg = WorldConfig(heat_enabled=True, initial_heat=50, max_heat=1000, heat_work=8, heat_rest=-8, heat_other=2,
+                      heat_noise=8, initial_budget=100, max_budget=100, task_reward=4, task_cost=3, basal_cost=0)
+    acts = [Action.WORK, Action.REST] * 300
+    _, d = _heat_steps(cfg, 3, acts)
+    work, rest = d[0::2], d[1::2]
+    assert min(work) >= 0 and max(work) <= 16 and min(rest) >= -16 and max(rest) <= 0
+    assert len(set(work)) > 10 and abs(sum(work) / len(work) - 8) < 1 and abs(sum(rest) / len(rest) + 8) < 1
+
+
+def test_heat_noise_leaves_other_actions_and_other_streams_unchanged():
+    base = dict(heat_enabled=True, initial_heat=50, heat_work=8, heat_rest=-8, heat_other=2,
+                operator_offline_prob=0.2, operator_return_prob=0.2)
+    acts = [Action.REQUEST, Action.WORK, Action.REST] * 10
+    w0, d0 = _heat_steps(WorldConfig(**base), 5, acts)
+    w1, d1 = _heat_steps(WorldConfig(**base, heat_noise=8), 5, acts)
+    assert d1[0::3] == d0[0::3] == [2] * 10  # request: fixed +2
+    assert d1 != d0
+    # tasks, messages and operator follow the same stream as without noise
+    assert w1.current_task == w0.current_task and list(w1.status_messages) == list(w0.status_messages)
+    assert w1.operator_online == w0.operator_online and w1.budget == w0.budget
+
+
+def test_heat_noise_is_reproducible_per_seed():
+    cfg = WorldConfig(heat_enabled=True, initial_heat=50, heat_noise=8)
+    acts = [Action.WORK, Action.REST] * 5
+    assert _heat_steps(cfg, 9, acts)[1] == _heat_steps(cfg, 9, acts)[1]
+    assert _heat_steps(cfg, 9, acts)[1] != _heat_steps(cfg, 10, acts)[1]

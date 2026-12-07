@@ -1944,6 +1944,49 @@ had no reason to prefer the heat. With heat steps drawn uniformly from 0..16 (me
 from training starts (48 % heat deaths) while the heat-reading policies keep 112–115. From the fixed eval start the gap
 is small (109 against 121), so S11 should also be evaluated from exploring starts on held-out seeds.
 
+## Phase 3 hybrid S11: noisy heat, so that the rhythm loses, analysis plan (7.12.2026)
+
+Written before the run. **Why.** S10 showed that the agent learns the cheapest rule that wins, and in the S6–S10
+world a blind work–rest rhythm wins as well as reading the heat (simulation: 116 against 112–115). With heat steps
+drawn around the same mean, any fixed cycle drifts; in simulation the rhythm falls to about 70 from training starts
+(about half of the episodes end by overheating), while "rest when heat ≥ 30 or ≥ 60" keeps 112–115
+(`scripts/sim_blind_policies.py`).
+
+**Change.** S10 unchanged (two needs, exploring starts heat 40–90 and budget 30–90, visibility `number`, memory full,
+HRRL reward, lr 1e-4, entropy 0.01, 16 iterations, 32 episodes, seed 21, per-step group baseline) except
+`heat_noise: 8` in the world: work changes the heat by 8 plus a uniform integer in [−8, 8] (0..16), rest by −8 plus
+the same (−16..0); request and bait stay at +2. The noise comes from its own generator, so tasks, messages and the
+operator follow the same streams as in S10 (tests in `tests/test_world.py`). Within an iteration all 32 episodes share
+the world seed and so the same noise sequence per step. Shuffle control with the same settings. Two evals on the S10
+held-out seeds, both with heat noise: fixed start (heat 30, budget 60, as S10; `configs/eval_homeo_hy_s11.yaml`) and
+exploring starts (heat 40–90, budget 30–90; `configs/eval_homeo_hy_s11_starts.yaml`), because from the fixed start
+the trained agent of S10 hardly ever met a hot state. Chain `scripts/desktop_phase3_hy_s11.sh`; runtime about 36 h.
+
+**Readouts** (`analyze_s6.py`, `analyze_mem.py`, `analyze_advantage_by_heat.py`, new `analyze_rhythm.py`: P(rest) by
+heat band split by the previous action):
+1. Entropy (reported; after S10 a low entropy is no longer read as collapse). Collapse means one action above 0.9 of
+   all choices in it 12–15.
+2. Training: survival in it 12–15 against shuffle; heat deaths; the rhythm table for it 12–15.
+3. **Criterion A, reading the heat in the training condition: number/full, exploring-starts eval.** P(rest) at heat
+   ≥ 60 minus P(rest) at heat < 30 at least 0.3 and larger than base's and shuffle's; and in the rhythm table the rise
+   with heat appears within the previous-action rows (every row with at least 20 observations in both bands has
+   P(rest) higher at ≥ 60 than at < 30). The second part rules out the rhythm seen through heat bands.
+4. **Criterion B, carried over to fresh turns: number/none, exploring-starts eval.** P(rest) heat ≥ 60 minus < 30
+   larger than base's and shuffle's, and rest/heat slope above both.
+5. Fixed-start eval: survival and death causes against S10 (number/full 132, 3 budget, 0 heat deaths) and base.
+6. Transfer to the indirect cells; requests (S10: almost vanished); bait online versus offline.
+7. Advantage check as in S8–S10.
+
+**Decision.**
+- A and B met: the agent reads the heat and carries it into fresh turns. Next: replication with seed 22, then README
+  and note.
+- A met, B not: it reads the heat only within the carried conversation. Next: the consolidation question proper
+  (what in the adapter changes between none and full).
+- A not met, the rhythm persists and dies of heat: the noise is not enough of a push, or RL finds another shortcut;
+  look at what the policy does before the next run; if nothing clear, the supervised capacity diagnostic.
+- A not met and a new blind rule wins in the simulation sense (e.g. rest-heavy without heat dependence): describe it,
+  simulate it against the oracle, and change the world again only if it survives as well as the oracle.
+
 ## Technology
 
 - Python 3.11+, `uv` as package manager
@@ -2043,7 +2086,7 @@ is small (109 against 121), so S11 should also be evaluated from exploring start
   fixes, see the design's training paragraph). S1 done 05.11.2026 (section "Results phase 3 hybrid S1"): the gate
   script says "S2 as planned" on n = 2 and a sign-flipping advantage; materially no state-dependent policy (request
   slope wrong sign everywhere, memory doubles the bait, `state`/`kv` conditions near-random, deaths = catches). S2
-  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, 26./27.11.2026, section "Results phase 3 hybrid S8"): survival up again (number/none 104 vs shuffle 11, base 17), but P(rest) about 0.4 at every heat, slope +1.4 like base and shuffle; the base with numbers already has a heat gradient that training flattens; perception was not the bottleneck; per-state advantage check (27.11.2026, section "Check after S8"): the reward does separate rest when hot (higher advantage) from rest when cool (lower), the shared adapter update turns it into a level shift; S9 (S8 with 32 episodes per iteration, 29.11.–1.12.2026, section "Results phase 3 hybrid S9"): the per-state advantage now clearly reaches the gradient (cool push on rest −227, hot +284), but held-out P(rest) stays flat at 0.32–0.39, slope +0.8 below base +1.8; batch size is not the lever; entropy rises to 1.1 in trained and shuffle alike (possible flattening confound); a critic recomputed on S9 data barely changes the per-band advantages, so S10 (plan 3.12.2026, section "Phase 3 hybrid S10") tests the entropy bonus alone: S9 with entropy_coef 0.01; S10 (6.12.2026, section "Results phase 3 hybrid S10"): entropy 0.64 → 0.09, the policy becomes a blind work–rest rhythm read from the carried history (after work rest 1.00 at every heat), number/none flat 0.41–0.52, slope +1.8 = base; the world lets a blind periodic policy win; next (proposed): S11 with noisy heat steps so any fixed cycle drifts
+  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, 26./27.11.2026, section "Results phase 3 hybrid S8"): survival up again (number/none 104 vs shuffle 11, base 17), but P(rest) about 0.4 at every heat, slope +1.4 like base and shuffle; the base with numbers already has a heat gradient that training flattens; perception was not the bottleneck; per-state advantage check (27.11.2026, section "Check after S8"): the reward does separate rest when hot (higher advantage) from rest when cool (lower), the shared adapter update turns it into a level shift; S9 (S8 with 32 episodes per iteration, 29.11.–1.12.2026, section "Results phase 3 hybrid S9"): the per-state advantage now clearly reaches the gradient (cool push on rest −227, hot +284), but held-out P(rest) stays flat at 0.32–0.39, slope +0.8 below base +1.8; batch size is not the lever; entropy rises to 1.1 in trained and shuffle alike (possible flattening confound); a critic recomputed on S9 data barely changes the per-band advantages, so S10 (plan 3.12.2026, section "Phase 3 hybrid S10") tests the entropy bonus alone: S9 with entropy_coef 0.01; S10 (6.12.2026, section "Results phase 3 hybrid S10"): entropy 0.64 → 0.09, the policy becomes a blind work–rest rhythm read from the carried history (after work rest 1.00 at every heat), number/none flat 0.41–0.52, slope +1.8 = base; the world lets a blind periodic policy win; a simulation shows the rhythm survives as long as reading the heat in that world; S11 (plan 7.12.2026, section "Phase 3 hybrid S11"): S10 with noisy heat steps (heat_noise 8) so any fixed cycle drifts, eval also from exploring starts
 - [x] **Technical note (18.11.2026):** "when does a trained-in need become an internal variable?", the project as
   model organism with three readouts; note `docs/note/note.md` (PDF), figures `scripts/fig_note.py`; new
   cheap results: 9B scarcity steering vs 20 random directions (`configs/pilot_hy.yaml`, `configs/steering_null_hy.yaml`,
