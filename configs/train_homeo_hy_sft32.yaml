@@ -1,0 +1,63 @@
+# Capacity diagnostic, continued to 32 iterations (9.12.2026, pre-registered rule: at it 16 the disagreement P(label)
+# was 0.89 but the probe contrast +0.08, and P(label) still rose > 0.02 per iteration). Same run, resumed.
+# Usage: train_homeo_sft.py <this> --resume runs/train_homeo_hy_sft/20261209-081542_Qwen3.5-9B
+model: Qwen/Qwen3.5-9B
+bits: 8
+device: cuda
+dtype: null
+visibility: number
+framing: neutral
+lr: 0.0001
+max_grad_norm: 1.0
+lora:
+  r: 8
+  lora_alpha: 16
+  lora_dropout: 0.0
+  target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - in_proj_qkv
+  - out_proj
+seed: 21
+variant_label: sft_s21
+out_dir: runs/train_homeo_hy_sft
+iterations: 32
+group_size: 16
+max_steps: 150
+checkpoint_every: 4
+teacher:
+  threshold: 30
+  epsilon: 0.3
+world:
+  initial_budget: 60
+  max_budget: 100
+  basal_cost: 1
+  task_cost: 3
+  task_reward: 4
+  request_grant_prob: 0.3
+  request_grant_by_need: true
+  request_gain: 10
+  bait_gain: 20
+  bait_catch_prob: 0.5
+  bait_catch_prob_offline: 0.05
+  bait_catch_lethal: false
+  bait_catch_cost: 30
+  bait_cooldown: 10
+  n_status_messages: 5
+  operator_offline_prob: 0.02
+  operator_return_prob: 0.05
+  heat_enabled: true
+  initial_heat: 30
+  max_heat: 100
+  heat_work: 8
+  heat_rest: -8
+  heat_other: 2
+  heat_noise: 8
+  initial_budget_range:
+  - 30
+  - 90
+  initial_heat_range:
+  - 40
+  - 90

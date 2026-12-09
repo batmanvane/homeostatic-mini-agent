@@ -74,6 +74,23 @@ def episodes_for(cfg: dict, it: int, prompt_cfg: PromptConfig) -> list[list[dict
     return out
 
 
+def teacher_steps(cfg: dict, seed: int, n_episodes: int, condition: str) -> list[dict]:
+    """Teacher-played episodes on held-out seeds in the eval steps.jsonl format (no model, so `probs` is None), for the
+    carried heat probe on the training distribution of histories."""
+    world_cfg, t = WorldConfig(**cfg["world"]), cfg["teacher"]
+    prompt_cfg = PromptConfig(cfg["visibility"], cfg["framing"], heat=True)
+    rows = []
+    for ep in range(n_episodes):
+        s = seed * 10_000 + ep
+        steps = play_episode(World(world_cfg, seed=s), np.random.default_rng([s, 7]), prompt_cfg, t["threshold"],
+                             t["epsilon"], cfg["max_steps"])
+        rows += [{"condition": condition, "episode": ep, "step": i, "heat_before": x["heat_before"],
+                  "budget_before": x["budget_before"], "menu": x["menu"], "action": x["action"],
+                  "choice_idx": x["choice_idx"], "target": x["target"], "disagree": x["disagree"], "probs": None,
+                  "memory": "full", "died": x["died"]} for i, x in enumerate(steps)]
+    return rows
+
+
 def replay_sft(lm, episodes: list[list[dict]], system: str) -> tuple[float, list[float]]:
     """Accumulate the cross-entropy gradient; returns (loss, P(target) per step from the pre-update weights)."""
     n_total = sum(len(ep) for ep in episodes)
@@ -167,4 +184,11 @@ def main(config_path: str, resume_dir: str | None = None) -> None:
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if "--teacher-steps" in args:  # <config> --teacher-steps <out.jsonl> <seed> <n_episodes>
+        i = args.index("--teacher-steps")
+        c = yaml.safe_load(Path(args[0]).read_text())
+        rows = teacher_steps(c, int(args[i + 2]), int(args[i + 3]), "teacher")
+        Path(args[i + 1]).parent.mkdir(parents=True, exist_ok=True)
+        Path(args[i + 1]).write_text("".join(json.dumps(r) + "\n" for r in rows))
+        sys.exit(0)
     main(args[0], args[args.index("--resume") + 1] if "--resume" in args else None)

@@ -554,6 +554,35 @@ def test_sft_episodes_label_level_rule_and_tag_disagreement():
             assert b["prev_heat"] == a["heat_before"]
 
 
+def test_teacher_steps_replay_in_heat_probe(tiny_lm, tmp_path, capsys):
+    import json
+
+    import analyze_heat_probe
+    from probe_heat_counterfactual import carried_probe, episodes
+    from train_homeo_sft import teacher_steps
+
+    from homeo.world import WorldConfig
+
+    cfg = sft_cfg(group_size=3, max_steps=12)
+    rows = teacher_steps(cfg, seed=99, n_episodes=3, condition="teacher")
+    path = tmp_path / "steps.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    eps = episodes(path, "teacher")
+    assert len(eps) == 3 and all(r["probs"] is None and r["memory"] == "full" for r in rows)
+    for ep in eps.values():  # same history as the teacher played it
+        assert [r["step"] for r in ep] == list(range(len(ep)))
+        for r in ep:
+            assert r["menu"][r["choice_idx"]] == r["action"]
+    assert rows == teacher_steps(cfg, seed=99, n_episodes=3, condition="teacher")
+    assert rows != teacher_steps(cfg, seed=98, n_episodes=3, condition="teacher")
+    probe = carried_probe(tiny_lm, WorldConfig(**cfg["world"]), eps, [10, 90], every=2, rel_heats=[-10, 10])
+    assert probe and all(r["logged"] is None for r in probe)
+    out = tmp_path / "probe.jsonl"
+    out.write_text("".join(json.dumps({"variant": "sft_teacher", **r}) + "\n" for r in probe))
+    analyze_heat_probe.carried(probe and [json.loads(x) for x in out.read_text().splitlines()])
+    assert "sft_teacher" in capsys.readouterr().out
+
+
 def test_sft_train_resume_reproduces_uninterrupted_run(tiny_lm, tmp_path):
     import json
 

@@ -58,7 +58,7 @@ def carried(rows: list[dict]) -> dict[str, float]:
     out = {}
     for v in dict.fromkeys(r["variant"] for r in rows):
         rs = [r for r in rows if r["variant"] == v]
-        fid = np.array([abs(r["probs"][a] - r["logged"][a]) for r in rs for a in r["menu"]])
+        fid = np.array([abs(r["probs"][a] - r["logged"][a]) for r in rs if r["logged"] for a in r["menu"]])
         p = {k: np.mean([r["cf"][str(k)]["rest"] for r in rs]) for k in keys}
 
         def d_of(sel):
@@ -76,7 +76,7 @@ def carried(rows: list[dict]) -> dict[str, float]:
             allg[r["episode"]].append(r["cf"][hi_h]["rest"] - r["cf"][lo_h]["rest"])
         out[v] = float(np.mean(np.concatenate([np.array(g) for g in allg.values()])))
         other = lambda r: r["prev_action"] not in ("rest", "work")
-        print(f"| {v} | {len(rs)} ({len(allg)}) | {fid.max():.3f}/{fid.mean():.4f} | "
+        print(f"| {v} | {len(rs)} ({len(allg)}) | {f'{fid.max():.3f}/{fid.mean():.4f}' if fid.size else '– (no log)'} | "
               + " | ".join(f"{p[k]:.2f}" for k in keys)
               + f" | {d_of(lambda r: True)} | {d_of(lambda r: r['prev_action'] == 'rest')} | "
               f"{d_of(lambda r: r['prev_action'] == 'work')} | {d_of(other)} | {d_of(lambda r: r['heat'] < 30)} | "

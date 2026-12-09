@@ -101,7 +101,7 @@ def carried_probe(lm, world_cfg: WorldConfig, eps: dict[int, list[dict]], heats,
                 rows.append({"kind": "carried", "episode": ep, "step": r["step"], "heat": r["heat_before"],
                              "budget": r["budget_before"], "prev_action": prev, "prev_heat": prev_heat, "menu": r["menu"],
                              "probs": {a.value: float(x) for a, x in zip(menu, out.probs)},
-                             "logged": r["probs"], "cf": cf, "cf_rel": cf_rel})
+                             "logged": r.get("probs"), "cf": cf, "cf_rel": cf_rel})
             prev, prev_heat = r["action"], r["heat_before"]
     return rows
 
