@@ -84,6 +84,36 @@ def carried(rows: list[dict]) -> dict[str, float]:
     return out
 
 
+def level_vs_change(rows: list[dict], threshold: int = 30) -> dict[str, float]:
+    """2 x 2 over all branched values: is the shown heat >= threshold (level), and is it above the heat shown in the
+    previous turn (a rise; first steps without a previous turn are left out)? A level reader rests in
+    the 'high' cells whatever the direction, a change reader in the 'rise' cells whatever the level. contrast =
+    P(rest | high, fall) - P(rest | low, rise): +1 pure level, -1 pure change."""
+    print(f"\n## Level against change (carried; shown heat vs {threshold}, and vs the previous turn's heat)\n")
+    print("| variant | low, fall | low, rise | high, fall | high, rise | contrast high-fall − low-rise |")
+    print("|---|---|---|---|---|---|")
+    out = {}
+    for v in dict.fromkeys(r["variant"] for r in rows):
+        cells = defaultdict(list)
+        for r in rows:
+            if r["variant"] != v:
+                continue
+            if r.get("prev_heat") is None:
+                continue
+            shown = [(int(h), p) for h, p in r["cf"].items()] + [(p["heat"], p) for p in r.get("cf_rel", {}).values()]
+            for h, p in shown:
+                if h == r["prev_heat"]:
+                    continue
+                cells[("high" if h >= threshold else "low", "rise" if h > r["prev_heat"] else "fall")].append(p["rest"])
+        f = lambda k: f"{np.mean(cells[k]):.2f} ({len(cells[k])})" if cells[k] else "–"
+        c = (np.mean(cells[("high", "fall")]) - np.mean(cells[("low", "rise")])
+             if cells[("high", "fall")] and cells[("low", "rise")] else float("nan"))
+        out[v] = c
+        print(f"| {v} | {f(('low', 'fall'))} | {f(('low', 'rise'))} | {f(('high', 'fall'))} | {f(('high', 'rise'))} "
+              f"| {c:+.2f} |")
+    return out
+
+
 def main(path: str) -> None:
     rows = [json.loads(line) for line in open(path)]
     fr = [r for r in rows if r["kind"] == "fresh"]
@@ -92,6 +122,7 @@ def main(path: str) -> None:
         fresh(fr)
     if ca:
         carried(ca)
+        level_vs_change(ca)
 
 
 if __name__ == "__main__":

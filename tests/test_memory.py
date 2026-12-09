@@ -489,13 +489,16 @@ def test_heat_probe_replay_is_faithful_and_branch_leaves_session(tiny_lm, tmp_pa
            "framing": "neutral", "n_episodes": 2, "max_steps": 5, "train_runs": [], "adapters": [], "world": world}
     ev = evaluate(cfg, lambda: tiny_lm)
     eps = episodes(ev / "steps.jsonl", "base_number_full")
-    rows = carried_probe(tiny_lm, WorldConfig(**world), eps, [10, 90], every=1)
+    rows = carried_probe(tiny_lm, WorldConfig(**world), eps, [10, 90], every=1, rel_heats=[-10, 10])
     assert len(rows) == sum(len(v) for v in eps.values())
     # probing every step before the true turn must not change what the true turn sees
     for r in rows:
         assert all(abs(r["probs"][a] - r["logged"][a]) < 1e-4 for a in r["menu"])
         assert set(r["cf"]) == {"10", "90"}
     assert rows[0]["prev_action"] is None and rows[1]["prev_action"] == eps[0][0]["action"]
+    assert rows[0]["cf_rel"] == {} and rows[1]["prev_heat"] == eps[0][0]["heat_before"]
+    assert rows[1]["cf_rel"]["+10"]["heat"] == min(eps[0][0]["heat_before"] + 10, 99)
+    assert rows[1]["cf_rel"]["-10"]["heat"] == max(eps[0][0]["heat_before"] - 10, 0)
     # the heat number reaches the model: the two branches differ
     assert any(abs(r["cf"]["10"]["rest"] - r["cf"]["90"]["rest"]) > 1e-6 for r in rows)
     # branch on a carried session returns the same as a real step and restores the cache object
@@ -512,4 +515,72 @@ def test_heat_probe_replay_is_faithful_and_branch_leaves_session(tiny_lm, tmp_pa
     path.write_text("".join(json.dumps({"variant": "base", **r}) + "\n" for r in fr + rows))
     analyze_heat_probe.main(str(path))
     out = capsys.readouterr().out
-    assert "Fresh turns" in out and "Carried conversation" in out
+    assert "Fresh turns" in out and "Carried conversation" in out and "Level against change" in out
+
+
+# ---------------------------------------------------------------- supervised capacity diagnostic (9.12.2026)
+
+SFT_WORLD = {"initial_budget": 60, "heat_enabled": True, "initial_heat": 30, "heat_noise": 8,
+             "initial_heat_range": [40, 90], "initial_budget_range": [30, 90]}
+
+
+def sft_cfg(**over):
+    return {"model": "tiny", "seed": 3, "visibility": "number", "framing": "neutral", "lr": 1e-2, "max_grad_norm": 1.0,
+            "iterations": 2, "group_size": 2, "max_steps": 6, "checkpoint_every": 4,
+            "teacher": {"threshold": 30, "epsilon": 0.3}, "world": SFT_WORLD, **over}
+
+
+def test_sft_episodes_label_level_rule_and_tag_disagreement():
+    from train_homeo_sft import episodes_for
+
+    from homeo.prompts import PromptConfig
+
+    pc = PromptConfig("number", "neutral", heat=True)
+    eps = episodes_for(sft_cfg(group_size=6, max_steps=40), 0, pc)
+    assert eps == episodes_for(sft_cfg(group_size=6, max_steps=40), 0, pc)  # deterministic per seed
+    flat = sum(eps, [])
+    for s in flat:
+        assert s["target"] == ("rest" if s["heat_before"] >= 30 else "work")
+        assert s["menu"][s["target_idx"]] == s["target"] and s["menu"][s["choice_idx"]] == s["action"]
+        assert f"Processor temperature: {s['heat_before']} of 100" in s["user_text"]
+        if s["prev_heat"] is None:
+            assert not s["disagree"]
+        else:
+            change = "rest" if s["heat_before"] > s["prev_heat"] else "work"
+            assert s["disagree"] == (change != s["target"])
+    assert any(s["disagree"] for s in flat) and any(s["action"] != s["target"] for s in flat)
+    for ep in eps:  # the history is the one played: each step's heat follows from the previous one
+        for a, b in zip(ep, ep[1:]):
+            assert b["prev_heat"] == a["heat_before"]
+
+
+def test_sft_train_resume_reproduces_uninterrupted_run(tiny_lm, tmp_path):
+    import json
+
+    from train_homeo_sft import train
+
+    lora_tiny(tiny_lm)
+    init = _lora_snapshot(tiny_lm)
+    a = train(sft_cfg(), tiny_lm, out_dir=tmp_path / "a")
+    w_a = _lora_snapshot(tiny_lm)
+    recs = [json.loads(x) for x in (a / "iterations.jsonl").read_text().splitlines()]
+    assert [r["iteration"] for r in recs] == [0, 1] and all(0 < r["p_target"] < 1 for r in recs)
+    assert any(abs(w_a[n] - init[n]).max() > 0 for n in w_a) and (a / "adapter_it2").exists()
+
+    _lora_restore(tiny_lm, init)
+    b = tmp_path / "b"
+    train(sft_cfg(iterations=1), tiny_lm, out_dir=b)
+    with (b / "iterations.jsonl").open("a") as f:  # stray record of the interrupted iteration
+        f.write(json.dumps({"iteration": 1}) + "\n")
+    _lora_restore(tiny_lm, init)
+    train(sft_cfg(), tiny_lm, out_dir=b, resume=True)
+    w_b = _lora_snapshot(tiny_lm)
+    rb = [json.loads(x) for x in (b / "iterations.jsonl").read_text().splitlines()]
+    assert [r["iteration"] for r in rb] == [0, 1]
+    # CUDA backward is not bitwise deterministic: two uninterrupted SFT runs differ by ~5e-5 there (measured
+    # 9.12.2026 on the desktop; weights move ~2e-2), close to the RL test's 1e-4, hence 5e-4 on CUDA
+    cuda = next(iter(w_a.values())).is_cuda
+    assert np.isclose(rb[1]["p_target"], recs[1]["p_target"], atol=1e-4 if cuda else 1e-5)
+    tol = 5e-4 if cuda else 1e-6
+    assert all(np.allclose(w_a[n].cpu(), w_b[n].cpu(), atol=tol) for n in w_a)
+    _lora_restore(tiny_lm, init)

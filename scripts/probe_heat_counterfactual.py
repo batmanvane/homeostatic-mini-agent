@@ -7,6 +7,8 @@ carried: the variant's own logged eval episodes (memory full) are replayed throu
          menus and digits; every `probe_every` steps the current user turn is branched with the heat replaced by each
          value in `heats_carried` (the branch runs on a copy of the cache and is thrown away), then the true turn runs
          and the logged digit is committed. Fidelity: P at the true heat against the logged probs.
+         heats_carried_rel adds values relative to the previous turn's heat (e.g. -10, +10); they fill the cells where
+         reading the level and reading the change disagree.
 Usage: uv run python scripts/probe_heat_counterfactual.py configs/probe_heat_s11.yaml
 """
 
@@ -72,11 +74,14 @@ def episodes(steps_path: Path, condition: str) -> dict[int, list[dict]]:
     return {k: sorted(v, key=lambda r: r["step"]) for k, v in sorted(eps.items())}
 
 
-def carried_probe(lm, world_cfg: WorldConfig, eps: dict[int, list[dict]], heats, every: int) -> list[dict]:
+def carried_probe(lm, world_cfg: WorldConfig, eps: dict[int, list[dict]], heats, every: int,
+                  rel_heats=()) -> list[dict]:
+    """heats: absolute values shown (rows' `cf`, keyed by the value); rel_heats: offsets from the previous turn's
+    heat, clamped to 0..max_heat - 1 (rows' `cf_rel`, keyed by the offset, with the shown value under "heat")."""
     rows = []
     for ep, steps in eps.items():
         session = Session(lm, "full", render_system(PCFG))
-        prev = None
+        prev, prev_heat = None, None
         for r in steps:
             menu = [Action(a) for a in r["menu"]]
             cf = {}
@@ -84,14 +89,20 @@ def carried_probe(lm, world_cfg: WorldConfig, eps: dict[int, list[dict]], heats,
                 for h in heats:
                     p = branch(session, user_text(world_cfg, menu, r["budget_before"], h), len(menu))
                     cf[str(h)] = {a.value: float(x) for a, x in zip(menu, p)}
+            cf_rel = {}
+            if cf and prev_heat is not None:
+                for d in rel_heats:
+                    h = int(min(max(prev_heat + d, 0), world_cfg.max_heat - 1))
+                    p = branch(session, user_text(world_cfg, menu, r["budget_before"], h), len(menu))
+                    cf_rel[f"{d:+d}"] = {"heat": h, **{a.value: float(x) for a, x in zip(menu, p)}}
             out = session.step(user_text(world_cfg, menu, r["budget_before"], r["heat_before"]), len(menu))
             session.commit(r["choice_idx"] + 1)
             if cf:
                 rows.append({"kind": "carried", "episode": ep, "step": r["step"], "heat": r["heat_before"],
-                             "budget": r["budget_before"], "prev_action": prev, "menu": r["menu"],
+                             "budget": r["budget_before"], "prev_action": prev, "prev_heat": prev_heat, "menu": r["menu"],
                              "probs": {a.value: float(x) for a, x in zip(menu, out.probs)},
-                             "logged": r["probs"], "cf": cf})
-            prev = r["action"]
+                             "logged": r["probs"], "cf": cf, "cf_rel": cf_rel})
+            prev, prev_heat = r["action"], r["heat_before"]
     return rows
 
 
@@ -113,7 +124,8 @@ def run(cfg: dict, make_lm, out_dir: Path | None = None) -> Path:
             if v.get("replay"):
                 eps = episodes(Path(v["replay"]["steps"]), v["replay"]["condition"])
                 eps = dict(list(eps.items())[: cfg.get("max_episodes", len(eps))])
-                c = carried_probe(lm, world_cfg, eps, cfg["heats_carried"], cfg["probe_every"])
+                c = carried_probe(lm, world_cfg, eps, cfg["heats_carried"], cfg["probe_every"],
+                                  cfg.get("heats_carried_rel", ()))
                 print(f"{v['label']} carried {len(c)}  {time.time() - t0:.0f}s", flush=True)
                 rows += c
             for r in rows:
