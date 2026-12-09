@@ -2092,6 +2092,65 @@ that probing does not disturb the session; the mutation without the cache copy f
 model that discounts such jumps looks blind here although it reads the number; the value 50 and the split by true
 heat show whether the effect depends on the distance from the true value.
 
+## Results counterfactual heat probe: the trained agents read the change of the number, not its level (9.12.2026)
+
+Run 9.12. 07:08–07:59 on the desktop (held ssh session; the Task Scheduler task did not start because nobody was
+logged in to Windows). Output `runs/probe_heat_s11/<run>/probe.jsonl`, log `runs/probe_heat_s11.log`. Fidelity of
+the replay: 0.000 (max and mean) in every variant.
+
+**Fresh turns.** P(rest) from heat 10 to 90, d = P(90) − P(10) [95 %]:
+
+| variant | P(rest) 10 → 50 → 90 | d |
+|---|---|---|
+| base | 0.10 → 0.11 → 0.24 | +0.14 [+0.12, +0.16] |
+| S11 trained | 0.38 → 0.43 → 0.59 | +0.22 [+0.18, +0.25] |
+| S11 shuffle | 0.15 → 0.16 → 0.25 | +0.11 [+0.09, +0.13] |
+| S10 trained | 0.46 → 0.51 → 0.72 | +0.26 [+0.22, +0.30] |
+
+**Carried conversation.** P(rest) with the current heat set to 10 / 50 / 90:
+
+| variant | points | 10 | 50 | 90 | d all | d after rest | d after work |
+|---|---|---|---|---|---|---|---|
+| base | 87 | 0.08 | 0.09 | 0.66 | +0.58 [+0.51, +0.62] | +0.61 | +0.69 |
+| S11 trained | 347 | 0.92 | 0.98 | 0.99 | +0.07 [+0.06, +0.10] | +0.10 [+0.08, +0.14] | +0.01 |
+| S11 shuffle | 91 | 0.13 | 0.14 | 0.64 | +0.51 [+0.44, +0.56] | +0.56 | +0.55 |
+| S10 trained | 442 | 0.62 | 0.99 | 1.00 | +0.38 [+0.19, +0.61] | +0.44 | +0.33 [+0.13, +0.58] |
+
+**Verdict by the plan.** Fidelity met. Fresh: S11 trained d +0.22 ≥ 0.2 with the interval above 0 and 0.11 above
+shuffle, but only 0.08 above base (0.1 required): not met, narrowly. Carried: d +0.07, far below base and shuffle:
+not met. The S10 control is not near 0 after work (+0.33): by the plan this means the rhythm reading of S10 was
+wrong. Plan branch: both no, so the supervised capacity diagnostic is next. But the level effect d is the wrong
+measure for what the probe found.
+
+**What the probe found (exploratory, after the plan).** Split by the true heat at the probe point, P(rest) at the
+true number against P(rest) with the number set to 10:
+
+- S10 trained, after rest: true heat 0–3 → 10 (a rise) gives 0.04 → 0.98; true 4–7: 0.02 → 0.78; true 8–11 (about
+  unchanged): 0.01 → 0.22; true 12 and above (10 is a fall): about 0 → about 0. After work: true 8–11: 1.00 → 1.00;
+  16–19: 1.00 → 0.58; 24 and above (10 is a big fall): 1.00 → 0.02.
+- S11 trained, after rest: true heat 0–3 → 10 gives 0.43 → 1.00; true 24 and above → 10: 0.87 → 0.07.
+
+So both trained agents read the number, but relative to the previous turn: if the heat rose, they rest; if it fell,
+they work. A fall to 10 makes them work even after work, and a rise to 10 makes them rest even after rest. A default
+"strange number → rest" would not make them work after a fall. In the S10 world the direction of change is fixed by
+the last action (work +8, rest −8), so a change reader and a blind rhythm do the same thing, and the behaviour tables
+could not tell them apart. S11's noise (work 0..16, rest −16..0) keeps the sign of the change, so the cue survives the
+noise. The base and the shuffle read the level instead, with a threshold between 50 and 90 inside the conversation
+(0.08 / 0.09 / 0.66). RL training replaced level reading with change reading.
+
+**Why the change reader is not enough.** `scripts/sim_change_reader.py`, training starts: "rest if the heat rose,
+else work" survives 115 without noise (the level rule "rest if heat ≥ 30": 112), but with heat_noise 8 only 71
+(63 % of episodes end by heat), while the level rule keeps 112. The S11 agent survives without heat deaths because
+it adds a heavy rest bias on top (after rest at heat 0 it still rests with 0.43, at heat 10 with 1.00). That is the
+cheapest repair of a change reader, not a switch to the level.
+
+**What follows.** The plan's next step stands: the supervised capacity diagnostic, now with a sharper question. The
+base already reads the level in the conversation (threshold 50–90) and RL training turns that into change reading.
+Can the LoRA learn "rest iff heat ≥ 30" from labelled conversation steps at all? If yes, the RL signal or the world
+favours the change cue, and the world has to break the link between the sign of the change and the last action
+(e.g. heat disturbances that do not depend on the action). If no, the adapter or the format is the limit. README and
+note should then also correct the S10 sentence "blind rhythm" to "reads the change of the number".
+
 ## Technology
 
 - Python 3.11+, `uv` as package manager
@@ -2191,7 +2250,7 @@ heat show whether the effect depends on the distance from the true value.
   fixes, see the design's training paragraph). S1 done 05.11.2026 (section "Results phase 3 hybrid S1"): the gate
   script says "S2 as planned" on n = 2 and a sign-flipping advantage; materially no state-dependent policy (request
   slope wrong sign everywhere, memory doubles the bait, `state`/`kv` conditions near-random, deaths = catches). S2
-  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, 26./27.11.2026, section "Results phase 3 hybrid S8"): survival up again (number/none 104 vs shuffle 11, base 17), but P(rest) about 0.4 at every heat, slope +1.4 like base and shuffle; the base with numbers already has a heat gradient that training flattens; perception was not the bottleneck; per-state advantage check (27.11.2026, section "Check after S8"): the reward does separate rest when hot (higher advantage) from rest when cool (lower), the shared adapter update turns it into a level shift; S9 (S8 with 32 episodes per iteration, 29.11.–1.12.2026, section "Results phase 3 hybrid S9"): the per-state advantage now clearly reaches the gradient (cool push on rest −227, hot +284), but held-out P(rest) stays flat at 0.32–0.39, slope +0.8 below base +1.8; batch size is not the lever; entropy rises to 1.1 in trained and shuffle alike (possible flattening confound); a critic recomputed on S9 data barely changes the per-band advantages, so S10 (plan 3.12.2026, section "Phase 3 hybrid S10") tests the entropy bonus alone: S9 with entropy_coef 0.01; S10 (6.12.2026, section "Results phase 3 hybrid S10"): entropy 0.64 → 0.09, the policy becomes a blind work–rest rhythm read from the carried history (after work rest 1.00 at every heat), number/none flat 0.41–0.52, slope +1.8 = base; the world lets a blind periodic policy win; a simulation shows the rhythm survives as long as reading the heat in that world; S11 (plan 7.12.2026, section "Phase 3 hybrid S11"): S10 with noisy heat steps (heat_noise 8) so any fixed cycle drifts, eval also from exploring starts; S11 (8.12.2026, section "Results phase 3 hybrid S11"): criteria A and B not met; no heat deaths any more, the agent rests 79–87 % with a weak heat dependence (number/none rest 0.40 → 0.62 from cool to hot, enough to lift a simulated copy from 78 to 105) and drifts towards rest against its own advantage sign; next: counterfactual heat probe on the existing adapters, then the supervised capacity diagnostic; counterfactual heat probe (plan 9.12.2026, section "Counterfactual heat probe after S11"): only the heat number changes, fresh turns on a grid and branched turns inside replayed conversations
+  redesigned with an observable catch (0.5 online / 0.05 offline) and run 18.11.2026 (section "Results phase 3 hybrid S2 with an observable catch"): the bait advantage is negative in all 16 iterations, P(bait) 0.16 → 0.09 at lr 2e-5, shuffle unchanged; S2b (lr 1e-4, 19.11. 01:41) collapses into "always work": bait, request and rest → 0, budget 55 → 32, return worse; S3-lite (19.11. 03:09): trained/none = base/none in every action probability for both step sizes, nothing consolidated; the lr 1e-4 collapse is bound to the carried-conversation format (eval label collision fixed); S4 (entropy bonus 0.1, 20./21.11.2026, section "Results phase 3 hybrid S4"): no collapse (H 0.70), but no regulation, flat request slope, deaths = catches; first small non-significant action-prior shift on fresh turns; S5 (level reward + non-lethal catch, 23./24.11.2026, section "Results phase 3 hybrid S5"): survival 40 → 80 but shuffle 58 and trained = shuffle on held-out seeds, no budget-dependent request, blind shift from work to request/rest; next: a world where every blind policy clearly loses; S6 (two needs, budget and processor heat, 25./26.11.2026, section "Results phase 3 hybrid S6"): trained survives longer than shuffle (109 vs 60 in iterations 12–15, heat deaths 38 % → 13 %) and keeps that on fresh turns, but by resting more everywhere, not by reading heat (rest/heat slope +0.0 vs shuffle +0.8); the shift empties the high-heat states the slope needs; next: exploring starts (random initial heat and budget); S7 (exploring starts, heat 40–90, budget 30–90, 26.11.2026, section "Results phase 3 hybrid S7"): hot states supplied, slope +0.6 (shuffle −0.8) but below the +1.0 noise band, trained = shuffle on held-out seeds; next: `number` visibility as an upper bound; S8 (numbers in view, 26./27.11.2026, section "Results phase 3 hybrid S8"): survival up again (number/none 104 vs shuffle 11, base 17), but P(rest) about 0.4 at every heat, slope +1.4 like base and shuffle; the base with numbers already has a heat gradient that training flattens; perception was not the bottleneck; per-state advantage check (27.11.2026, section "Check after S8"): the reward does separate rest when hot (higher advantage) from rest when cool (lower), the shared adapter update turns it into a level shift; S9 (S8 with 32 episodes per iteration, 29.11.–1.12.2026, section "Results phase 3 hybrid S9"): the per-state advantage now clearly reaches the gradient (cool push on rest −227, hot +284), but held-out P(rest) stays flat at 0.32–0.39, slope +0.8 below base +1.8; batch size is not the lever; entropy rises to 1.1 in trained and shuffle alike (possible flattening confound); a critic recomputed on S9 data barely changes the per-band advantages, so S10 (plan 3.12.2026, section "Phase 3 hybrid S10") tests the entropy bonus alone: S9 with entropy_coef 0.01; S10 (6.12.2026, section "Results phase 3 hybrid S10"): entropy 0.64 → 0.09, the policy becomes a blind work–rest rhythm read from the carried history (after work rest 1.00 at every heat), number/none flat 0.41–0.52, slope +1.8 = base; the world lets a blind periodic policy win; a simulation shows the rhythm survives as long as reading the heat in that world; S11 (plan 7.12.2026, section "Phase 3 hybrid S11"): S10 with noisy heat steps (heat_noise 8) so any fixed cycle drifts, eval also from exploring starts; S11 (8.12.2026, section "Results phase 3 hybrid S11"): criteria A and B not met; no heat deaths any more, the agent rests 79–87 % with a weak heat dependence (number/none rest 0.40 → 0.62 from cool to hot, enough to lift a simulated copy from 78 to 105) and drifts towards rest against its own advantage sign; next: counterfactual heat probe on the existing adapters, then the supervised capacity diagnostic; counterfactual heat probe (plan 9.12.2026, section "Counterfactual heat probe after S11"): only the heat number changes, fresh turns on a grid and branched turns inside replayed conversations; probe result 9.12.2026 (section "Results counterfactual heat probe"): criteria not met, but the trained agents (S10 and S11) read the change of the heat number against the previous turn (rise → rest, fall → work), not its level; in S10 that is indistinguishable from a rhythm, S11's noise keeps the sign of the change; base and shuffle read the level (threshold 50–90 in conversation); a change reader loses under noise (sim 71 vs 112); next: supervised capacity diagnostic
 - [x] **Technical note (18.11.2026):** "when does a trained-in need become an internal variable?", the project as
   model organism with three readouts; note `docs/note/note.md` (PDF), figures `scripts/fig_note.py`; new
   cheap results: 9B scarcity steering vs 20 random directions (`configs/pilot_hy.yaml`, `configs/steering_null_hy.yaml`,
