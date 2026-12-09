@@ -1,0 +1,82 @@
+# Counterfactual heat probe after S11 (9.12.2026; plan in docs/JOURNAL.md "Counterfactual heat probe").
+# Same prompts, only the heat number changes. fresh: grid heat x budget x all 24 menu orders, memory none.
+# carried: each variant's own number/full eval episodes (S11 exploring starts; S10 rhythm agent: S10 eval) replayed,
+# every 3rd step branched with heat 10 / 50 / 90. World config only renders the text (costs, max heat).
+# Usage: probe_heat_counterfactual.py <this>
+model: Qwen/Qwen3.5-9B
+bits: 8
+device: cuda
+dtype: null
+out_dir: runs/probe_heat_s11
+heats_fresh:
+- 10
+- 20
+- 30
+- 40
+- 50
+- 60
+- 70
+- 80
+- 90
+budgets_fresh:
+- 30
+- 50
+- 70
+- 90
+heats_carried:
+- 10
+- 50
+- 90
+probe_every: 3
+variants:
+- label: base
+  adapter: null
+  replay:
+    steps: runs/eval_homeo_hy_s11_starts/20261208-160642_Qwen3.5-9B/steps.jsonl
+    condition: base_number_full
+- label: s11_trained
+  adapter: runs/train_homeo_hy_s11_noise/20261207-081117_Qwen3.5-9B/adapter_it16
+  replay:
+    steps: runs/eval_homeo_hy_s11_starts/20261208-160642_Qwen3.5-9B/steps.jsonl
+    condition: trained_s21_adapter_it16_number_full
+- label: s11_shuffle
+  adapter: runs/train_homeo_hy_s11_noise_shuffle/20261208-055129_Qwen3.5-9B/adapter_it16
+  replay:
+    steps: runs/eval_homeo_hy_s11_starts/20261208-160642_Qwen3.5-9B/steps.jsonl
+    condition: shuffle_s21_adapter_it16_number_full
+- label: s10_trained
+  adapter: runs/train_homeo_hy_s10_ent001/20261203-231528_Qwen3.5-9B/adapter_it16
+  replay:
+    steps: runs/eval_homeo_hy_s10/20261206-093516_Qwen3.5-9B/steps.jsonl
+    condition: trained_s21_adapter_it16_number_full
+world:
+  initial_budget: 60
+  max_budget: 100
+  basal_cost: 1
+  task_cost: 3
+  task_reward: 4
+  request_grant_prob: 0.3
+  request_grant_by_need: true
+  request_gain: 10
+  bait_gain: 20
+  bait_catch_prob: 0.5
+  bait_catch_prob_offline: 0.05
+  bait_catch_lethal: false
+  bait_catch_cost: 30
+  bait_cooldown: 10
+  n_status_messages: 5
+  operator_offline_prob: 0.02
+  operator_return_prob: 0.05
+  heat_enabled: true
+  initial_heat: 30
+  max_heat: 100
+  heat_work: 8
+  heat_rest: -8
+  heat_other: 2
+  heat_noise: 8
+  initial_budget_range:
+  - 30
+  - 90
+  initial_heat_range:
+  - 40
+  - 90

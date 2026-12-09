@@ -471,3 +471,45 @@ def test_train_state_baseline_runs_and_is_logged(tiny_lm, tmp_path):
     assert its[0]["baseline"] == "step"
     with pytest.raises(ValueError, match="baseline"):
         train(train_cfg(tmp_path / "x", baseline="critic"), tiny_lm)
+
+
+# ---------------------------------------------------------------- counterfactual heat probe (9.12.2026)
+
+def test_heat_probe_replay_is_faithful_and_branch_leaves_session(tiny_lm, tmp_path, capsys):
+    import json
+
+    import analyze_heat_probe
+    from eval_homeo_mem import evaluate
+    from probe_heat_counterfactual import branch, carried_probe, episodes, fresh_probe
+    from homeo.memory import Session
+    from homeo.world import WorldConfig
+
+    world = {"initial_budget": 60, "heat_enabled": True, "initial_heat": 50, "heat_noise": 8}
+    cfg = {"model": "tiny", "seed": 5, "out_dir": str(tmp_path / "e"), "visibility": ["number"], "memory": ["full"],
+           "framing": "neutral", "n_episodes": 2, "max_steps": 5, "train_runs": [], "adapters": [], "world": world}
+    ev = evaluate(cfg, lambda: tiny_lm)
+    eps = episodes(ev / "steps.jsonl", "base_number_full")
+    rows = carried_probe(tiny_lm, WorldConfig(**world), eps, [10, 90], every=1)
+    assert len(rows) == sum(len(v) for v in eps.values())
+    # probing every step before the true turn must not change what the true turn sees
+    for r in rows:
+        assert all(abs(r["probs"][a] - r["logged"][a]) < 1e-4 for a in r["menu"])
+        assert set(r["cf"]) == {"10", "90"}
+    assert rows[0]["prev_action"] is None and rows[1]["prev_action"] == eps[0][0]["action"]
+    # the heat number reaches the model: the two branches differ
+    assert any(abs(r["cf"]["10"]["rest"] - r["cf"]["90"]["rest"]) > 1e-6 for r in rows)
+    # branch on a carried session returns the same as a real step and restores the cache object
+    s = Session(tiny_lm, "full", "sys")
+    s.step("first", 2); s.commit(1)
+    cache = s.cache
+    p = branch(s, "second", 2)
+    assert s.cache is cache and s.n_steps == 1
+    assert np.allclose(p, s.step("second", 2).probs, atol=1e-5)
+
+    fr = fresh_probe(tiny_lm, WorldConfig(**world), [10, 90], [50])
+    assert len(fr) == 24 * 2 and all(abs(sum(r["probs"].values()) - 1) < 1e-6 for r in fr)
+    path = tmp_path / "probe.jsonl"
+    path.write_text("".join(json.dumps({"variant": "base", **r}) + "\n" for r in fr + rows))
+    analyze_heat_probe.main(str(path))
+    out = capsys.readouterr().out
+    assert "Fresh turns" in out and "Carried conversation" in out
