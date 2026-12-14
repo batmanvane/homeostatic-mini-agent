@@ -114,7 +114,7 @@ def level_vs_change(rows: list[dict], threshold: int = 30) -> dict[str, float]:
     return out
 
 
-def main(path: str) -> None:
+def main(path: str, thresholds=(30,)) -> None:
     rows = [json.loads(line) for line in open(path)]
     fr = [r for r in rows if r["kind"] == "fresh"]
     ca = [r for r in rows if r["kind"] == "carried"]
@@ -122,8 +122,10 @@ def main(path: str) -> None:
         fresh(fr)
     if ca:
         carried(ca)
-        level_vs_change(ca)
+        for t in thresholds:
+            level_vs_change(ca, t)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    # optional further thresholds for the level-against-change table: analyze_heat_probe.py <probe.jsonl> [30 50 ...]
+    main(sys.argv[1], tuple(int(x) for x in sys.argv[2:]) or (30,))

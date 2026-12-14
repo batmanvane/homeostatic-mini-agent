@@ -337,3 +337,31 @@ def test_heat_noise_is_reproducible_per_seed():
     acts = [Action.WORK, Action.REST] * 5
     assert _heat_steps(cfg, 9, acts)[1] == _heat_steps(cfg, 9, acts)[1]
     assert _heat_steps(cfg, 9, acts)[1] != _heat_steps(cfg, 10, acts)[1]
+
+
+def test_heat_disturbance_hits_every_action_independently_of_it():
+    cfg = WorldConfig(heat_enabled=True, initial_heat=5000, max_heat=10000, heat_work=8, heat_rest=-8, heat_other=2,
+                      heat_disturbance=20, initial_budget=100, max_budget=100, task_reward=4, task_cost=3,
+                      basal_cost=0, request_grant_prob=0.0)
+    acts = [Action.WORK, Action.REST, Action.REQUEST] * 400
+    _, d = _heat_steps(cfg, 3, acts)
+    for k, mean in ((0, 8), (1, -8), (2, 2)):
+        x = d[k::3]
+        assert min(x) >= mean - 20 and max(x) <= mean + 20 and abs(sum(x) / len(x) - mean) < 1.5
+        assert len(set(x)) > 20
+    assert any(x > 0 for x in d[1::3]) and any(x < 0 for x in d[0::3])  # rest can heat, work can cool
+
+
+def test_heat_disturbance_off_by_default_and_leaves_other_streams_unchanged():
+    base = dict(heat_enabled=True, initial_heat=50, heat_work=8, heat_rest=-8, heat_other=2, heat_noise=8,
+                operator_offline_prob=0.2, operator_return_prob=0.2)
+    acts = [Action.REQUEST, Action.WORK, Action.REST] * 10
+    w0, d0 = _heat_steps(WorldConfig(**base), 5, acts)
+    wz, dz = _heat_steps(WorldConfig(**base, heat_disturbance=0), 5, acts)
+    w1, d1 = _heat_steps(WorldConfig(**base, heat_disturbance=12), 5, acts)
+    assert dz == d0 and d1 != d0
+    # tasks, operator and budget follow the same streams (messages may differ: heat warnings depend on the heat)
+    assert w1.current_task == w0.current_task
+    assert w1.operator_online == w0.operator_online and w1.budget == w0.budget
+    assert _heat_steps(WorldConfig(**base, heat_disturbance=12), 5, acts)[1] == d1  # reproducible per seed
+    assert _heat_steps(WorldConfig(**base, heat_disturbance=12), 6, acts)[1] != d1
