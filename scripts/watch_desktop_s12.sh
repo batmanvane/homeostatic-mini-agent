@@ -6,6 +6,7 @@
 # after MAX_HOURS, or after three failures of the chain itself in a row. Jobs started over ssh die with the session,
 # so the Mac must stay awake while this runs.
 # Usage (on the Mac, from the repo): caffeinate -i bash scripts/watch_desktop_s12.sh
+#   SKIP_SETUP=1 ... skips sync and tests (restart of the watcher while the chain runs)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 MAX_HOURS=${MAX_HOURS:-96}
@@ -28,6 +29,7 @@ remote() { ssh -o ConnectTimeout=20 desktop "$REMOTE" 2>&1 | grep -v 'screen siz
 
 log "waiting for the desktop"
 wait_up
+if [ -n "${SKIP_SETUP:-}" ]; then log "SKIP_SETUP set: no sync, no tests"; else
 log "desktop up, syncing"
 # shellcheck disable=SC2086
 B=$(tar czf - $FILES 2>/dev/null | base64)
@@ -39,11 +41,14 @@ if ! diff -q "$TMP/local.md5" "$TMP/remote.md5" >/dev/null; then log "sync misma
 log "sync ok, testing"
 printf 'cd /home/alwin/homeo && export PATH=$HOME/.local/bin:/usr/lib/wsl/lib:$PATH UV_NO_SYNC=1 HF_HUB_OFFLINE=1 && timeout 900 uv run pytest -q tests/test_world.py tests/test_memory.py 2>&1 | tail -1\n' | remote | tee "$TMP/test.out"
 grep -q " passed" "$TMP/test.out" && ! grep -q "failed\|error" "$TMP/test.out" || { log "tests failed on the desktop"; exit 1; }
+fi
 
 fails=0
 while :; do
   log "starting chain (resumes if interrupted)"
-  printf 'cd /home/alwin/homeo && bash scripts/desktop_phase3_hy_s12.sh; echo "chain exit $?"\n' |
+  # a chain that survived a dropped session keeps the lock: hold the session until it ends, then start (resume or
+  # nothing to do) instead of bouncing off the lock every few minutes
+  printf 'cd /home/alwin/homeo && while pgrep -f desktop_phase3_hy_s12.sh >/dev/null; do sleep 60; done; bash scripts/desktop_phase3_hy_s12.sh; echo "chain exit $?"\n' |
     ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=20 desktop "$REMOTE" 2>&1 | grep -v 'screen size is bogus' |
     tee "$TMP/session.out"
   # the chain itself failed (not a dropped session): stop after three failures in a row instead of looping
