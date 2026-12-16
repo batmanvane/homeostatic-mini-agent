@@ -1,0 +1,137 @@
+{
+ "threshold": 30,
+ "agents": [
+  {
+   "label": "base model (no training)",
+   "group": "base",
+   "run": "runs/probe_heat_sft32/20261210-040342",
+   "variant": "base_teacher",
+   "low_fall": {
+    "p": 0.14571988496698202,
+    "n": 524
+   },
+   "low_rise": {
+    "p": 0.23392388720490725,
+    "n": 25
+   },
+   "high_fall": {
+    "p": 0.20260686916835896,
+    "n": 59
+   },
+   "high_rise": {
+    "p": 0.573504764134843,
+    "n": 826
+   }
+  },
+  {
+   "label": "S12 shuffle control",
+   "group": "base",
+   "run": "runs/probe_heat_s12_shuffle/20261216-151348",
+   "variant": "s12_shuffle",
+   "low_fall": {
+    "p": 0.11820958243866025,
+    "n": 94
+   },
+   "low_rise": {
+    "p": 0.33988979085474824,
+    "n": 10
+   },
+   "high_fall": {
+    "p": 0.1641202240943968,
+    "n": 105
+   },
+   "high_rise": {
+    "p": 0.5865760633400701,
+    "n": 172
+   }
+  },
+  {
+   "label": "S11 RL (reliable change cue)",
+   "group": "rl",
+   "run": "runs/probe_heat_sft/20261209-150919",
+   "variant": "s11_trained",
+   "low_fall": {
+    "p": 0.4629765181575982,
+    "n": 226
+   },
+   "low_rise": {
+    "p": 0.9998246827897943,
+    "n": 578
+   },
+   "high_fall": {
+    "p": 0.8524296972674715,
+    "n": 29
+   },
+   "high_rise": {
+    "p": 0.9995542263599034,
+    "n": 688
+   }
+  },
+  {
+   "label": "S12 RL (unreliable change cue)",
+   "group": "rl",
+   "run": "runs/probe_heat_s12/20261215-111413",
+   "variant": "s12_trained",
+   "low_fall": {
+    "p": 0.41706016710606236,
+    "n": 443
+   },
+   "low_rise": {
+    "p": 0.9710085842265529,
+    "n": 367
+   },
+   "high_fall": {
+    "p": 0.8175696088872523,
+    "n": 41
+   },
+   "high_rise": {
+    "p": 0.9998220518793576,
+    "n": 820
+   }
+  },
+  {
+   "label": "supervised, 16 iterations",
+   "group": "sft",
+   "run": "runs/probe_heat_sft32/20261210-040342",
+   "variant": "sft16",
+   "low_fall": {
+    "p": 0.2524478881624877,
+    "n": 422
+   },
+   "low_rise": {
+    "p": 0.9202237683750244,
+    "n": 402
+   },
+   "high_fall": {
+    "p": 0.9958034759013304,
+    "n": 25
+   },
+   "high_rise": {
+    "p": 0.9997910393374666,
+    "n": 765
+   }
+  },
+  {
+   "label": "supervised, 32 iterations",
+   "group": "sft",
+   "run": "runs/probe_heat_sft32/20261210-040342",
+   "variant": "sft32",
+   "low_fall": {
+    "p": 0.001934660779853029,
+    "n": 755
+   },
+   "low_rise": {
+    "p": 1.903565243155062e-05,
+    "n": 31
+   },
+   "high_fall": {
+    "p": 0.999860195010107,
+    "n": 49
+   },
+   "high_rise": {
+    "p": 0.9998596407720524,
+    "n": 1150
+   }
+  }
+ ]
+}

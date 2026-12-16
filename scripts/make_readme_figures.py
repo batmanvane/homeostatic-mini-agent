@@ -4,6 +4,7 @@ Usage:
   uv run python scripts/make_readme_figures.py                       # draw all figures from the committed data files
   uv run python scripts/make_readme_figures.py runs/pilot_hy/<run>   # rebuild the choice-by-budget data first
   uv run python scripts/make_readme_figures.py --s6 <train run> <shuffle run> <eval run>   # rebuild the S6 data first
+  uv run python scripts/make_readme_figures.py --level-change   # rebuild the level-against-change data (probe runs)
 
 The data file holds the mean probability of each menu option per budget, averaged over all menu orders of a
 cross-section run (scripts/pilot.py). Colours and type follow the figures on batmanvane.github.io: paper, ink,
@@ -196,6 +197,93 @@ def fig_s6_rest_by_heat(src: Path = S6_DATA, out: Path = ROOT / "docs" / "figure
     return out
 
 
+LC_DATA = ROOT / "docs" / "figures" / "data" / "level-vs-change.json"
+# (probe run, variant, label, group); base on teacher histories because on its own histories it almost never sees
+# a low number that rose (n 1); the S11 shuffle is left out for the same reason (n 0)
+LC_AGENTS = (
+    ("runs/probe_heat_sft32/20261210-040342", "base_teacher", "base model (no training)", "base"),
+    ("runs/probe_heat_s12_shuffle/20261216-151348", "s12_shuffle", "S12 shuffle control", "base"),
+    ("runs/probe_heat_sft/20261209-150919", "s11_trained", "S11 RL (reliable change cue)", "rl"),
+    ("runs/probe_heat_s12/20261215-111413", "s12_trained", "S12 RL (unreliable change cue)", "rl"),
+    ("runs/probe_heat_sft32/20261210-040342", "sft16", "supervised, 16 iterations", "sft"),
+    ("runs/probe_heat_sft32/20261210-040342", "sft32", "supervised, 32 iterations", "sft"),
+)
+
+
+def level_change_cells(rows: list[dict], variant: str, threshold: int = 30) -> dict:
+    """P(rest) in the 2 x 2 of the counterfactual heat probe (same rule as analyze_heat_probe.level_vs_change):
+    shown heat >= threshold or not, and above the previous turn's heat or not; no-change values and first turns
+    are left out."""
+    cells = defaultdict(list)
+    for r in rows:
+        if r.get("kind", "carried") != "carried" or r["variant"] != variant or r.get("prev_heat") is None:
+            continue
+        shown = [(int(h), p) for h, p in r["cf"].items()] + [(p["heat"], p) for p in r.get("cf_rel", {}).values()]
+        for h, p in shown:
+            if h == r["prev_heat"]:
+                continue
+            cells[("high" if h >= threshold else "low") + "_" + ("rise" if h > r["prev_heat"] else "fall")].append(
+                p["rest"])
+    return {k: {"p": sum(cells[k]) / len(cells[k]) if cells[k] else None, "n": len(cells[k])}
+            for k in ("low_fall", "low_rise", "high_fall", "high_rise")}
+
+
+def level_change_data(threshold: int = 30) -> dict:
+    agents, cache = [], {}
+    for run, variant, label, group in LC_AGENTS:
+        if run not in cache:
+            cache[run] = [json.loads(line) for line in (ROOT / run / "probe.jsonl").open()]
+        agents.append({"label": label, "group": group, "run": run, "variant": variant,
+                       **level_change_cells(cache[run], variant, threshold)})
+    return {"threshold": threshold, "agents": agents}
+
+
+def fig_level_vs_change(src: Path = LC_DATA,
+                        out: Path = ROOT / "docs" / "figures" / "level-vs-change.svg") -> Path:
+    d = json.loads(Path(src).read_text())
+    agents = d["agents"]
+    _style()
+    fig, ax = plt.subplots(figsize=(7.2, 0.42 * len(agents) + 1.5))
+    ys = list(range(len(agents)))[::-1]
+    for y, a in zip(ys, agents):
+        lr, hf = a["low_rise"]["p"], a["high_fall"]["p"]
+        colour = ACCENT if a["group"] == "sft" else (INK if a["group"] == "rl" else GRAY)
+        if lr is not None and hf is not None:
+            ax.plot([lr, hf], [y, y], color=GRID, linewidth=2.2, zorder=1, solid_capstyle="round")
+        if lr is not None:
+            ax.scatter([lr], [y], s=48, facecolor=SURFACE, edgecolor=colour, linewidth=1.8, zorder=3)
+        if hf is not None:
+            ax.scatter([hf], [y], s=48, facecolor=colour, edgecolor=colour, linewidth=1.8, zorder=3)
+        txt = f"{hf - lr:+.2f}" if lr is not None and hf is not None else "–"
+        ax.text(1.06, y, txt, va="center", ha="left", fontsize=9, color=INK)
+    for i in range(1, len(agents)):  # a rule where the group changes (controls, RL, supervised)
+        if agents[i]["group"] != agents[i - 1]["group"]:
+            ax.axhline(ys[i] + 0.5, color=GRID, linewidth=0.8)
+    ax.set_yticks(ys, [a["label"] for a in agents])
+    ax.set_xlim(-0.04, 1.04)
+    ax.set_ylim(-0.7, len(agents) - 0.3)
+    ax.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0", "0.25", "0.5", "0.75", "1"])
+    ax.set_xlabel("probability of resting in the carried conversation (heat number changed, history kept)")
+    ax.xaxis.grid(True, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for s in ("top", "right", "left"):
+        ax.spines[s].set_visible(False)
+    ax.tick_params(length=0)
+    ax.text(1.06, len(agents) - 0.55, "contrast", ha="left", va="bottom", fontsize=8.5, color=INK2)
+    ax.scatter([], [], s=40, facecolor=SURFACE, edgecolor=INK2, linewidth=1.6,
+               label=f"heat below {d['threshold']} and rose (a level reader works)")
+    ax.scatter([], [], s=40, facecolor=INK2, edgecolor=INK2, linewidth=1.6,
+               label=f"heat {d['threshold']} or above and fell (a level reader rests)")
+    ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.42, -0.2), ncol=1,
+              fontsize=8.5, handletextpad=0.3)
+    fig.tight_layout()
+    fig.suptitle("Does the agent rest because the heat is high, or because it rose?", x=0.01, ha="left",
+                 fontsize=10, color=INK, y=1.03)
+    fig.savefig(out, format=Path(out).suffix[1:], bbox_inches="tight", dpi=200)
+    plt.close(fig)
+    return out
+
+
 def main(run: str | None) -> None:
     if run:
         rows = [json.loads(line) for line in (Path(run) / "steps.jsonl").open()]
@@ -212,6 +300,8 @@ def main(run: str | None) -> None:
     if S8_DATA.exists():
         print(fig_s6_rest_by_heat(S8_DATA, ROOT / "docs" / "figures" / "s8-rest-by-heat.svg", cell="number_none",
                                   title="Numbers in view (S8), fresh turns: still more rest everywhere"))
+    if LC_DATA.exists():
+        print(fig_level_vs_change())
 
 
 if __name__ == "__main__":
@@ -220,6 +310,9 @@ if __name__ == "__main__":
         main(None)
     elif len(sys.argv) == 5 and sys.argv[1] == "--s8":
         S8_DATA.write_text(json.dumps(s6_data(*map(Path, sys.argv[2:5])), indent=1) + "\n")
+        main(None)
+    elif len(sys.argv) == 2 and sys.argv[1] == "--level-change":
+        LC_DATA.write_text(json.dumps(level_change_data(), indent=1) + "\n")
         main(None)
     else:
         main(sys.argv[1] if len(sys.argv) > 1 else None)

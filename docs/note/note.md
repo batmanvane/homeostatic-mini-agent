@@ -1,7 +1,7 @@
 ---
 title: "When does a trained-in need become an internal variable? A small model organism for drive formation"
 author: "Robert Flassig, Brandenburg University of Applied Sciences"
-date: "Technical note, version 2.2, 27 November 2026 (version 1: 18 November 2026) — github.com/batmanvane/homeostatic-mini-agent — ORCID 0000-0002-7092-1046"
+date: "Technical note, version 3, 16 December 2026 (version 1: 18 November 2026) — github.com/batmanvane/homeostatic-mini-agent — ORCID 0000-0002-7092-1046"
 ---
 
 ## 1. Question
@@ -142,6 +142,44 @@ constant change first.
 
 ![Two needs (S6). (a) Steps survived per training iteration, trained and shuffle control, with the world-check references "always rest" and "rest when hot, ask when poor". (b) P(rest) by temperature on held-out seeds, fresh turns, heat shown only through warnings; the lowest band rests on 11–108 steps per line.](fig_two_needs.png){ width=100% }
 
+**More samples and an entropy term do not make the agent read the heat (new in version 3).** A check on the
+logged S8 data shows that the reward does separate resting when hot (higher advantage) from resting when cool
+(lower); the shared adapter update turns this into a level shift. With 32 instead of 8 episodes per iteration (S9)
+the per-state signal clearly reaches the gradient (summed push on rest −227 when cool, +284 when hot), yet on
+held-out seeds P(rest) stays at 0.32–0.39 at every temperature. With an entropy coefficient of 0.01 (S10) the policy
+sharpens into something that looked like a blind work–rest rhythm read from the carried history (after work, rest
+with probability 1.00 at every temperature). S11 added noise to the heat steps (±8) so that a fixed cycle drifts
+into overheating; the agent then rests in 79–87 % of steps with only a weak dependence on the temperature, and in
+the last iterations it drifts towards resting when cool although that action now has a negative advantage.
+
+**What the trained agent reads is the change of the number, not its level (new in version 3).** A counterfactual
+probe changes only the heat number in the current turn, inside the agent's own replayed conversations, to 10, 50
+or 90 and to ±10 around the previous turn's value. The trained S10 and S11 agents rest when the number rose and work
+when it fell, almost independently of where it stands; the "rhythm" of S10 is this change reading, since in that
+world a rise follows the agent's own work. Base model and shuffle control read the level, with a high threshold.
+In a simulation, a change reader survives 70 steps where a level rule "rest from 30" survives 114, so the world did
+pay for the level; but the change was the more reliable cue (its sign matches the last action in 94 % of steps).
+S12, the closing experiment, made this cue unreliable with a heat disturbance of ±20 per step that is independent
+of the action (match 68 %, level rule still 111 steps in simulation). The agent learned the same rule again
+(figure 5): P(rest) 0.97 when a low number rose, 0.82 when a high number fell, contrast −0.15 as in S11, and no
+better than its shuffle control (−0.18). It survives 108 steps against 25 for the shuffle on held-out seeds, but by
+a rise-driven policy that the disturbed world happens to reward, not by reading the level.
+
+**The adapter can learn the level rule; on-policy RL does not find it (new in version 3).** As a capacity check,
+the same LoRA adapter with the same step size and number of updates was trained by supervision on conversations
+played by a teacher who rests exactly when the heat is 30 or above (ε 0.3 for exploration). After 32 iterations the
+probe contrast is +1.00 on the adapter's own and on the teacher's histories, the label is predicted with 0.99 on
+the steps where level and change disagree, and on held-out seeds the adapter plays the level rule exactly (122
+steps, no heat deaths). After 16 iterations it already read the level on the teacher's histories (+0.82) but not on
+its own (+0.08), which drift to temperatures of 0–10 that the teacher hardly visits: a distribution shift, not a
+missing capacity. With capacity, perception and the reward's separation of states ruled out, the limit is the
+learning procedure: REINFORCE in a carried conversation follows the cue in the recent history, even when that cue
+is unreliable and costly. Neither the RL rules nor the supervised one consolidated: as fresh turns without the
+conversation, the supervised adapter rests at every temperature and the RL agents shift only slightly (d +0.26
+against +0.14 for the base).
+
+![Level against change. P(rest) in the carried conversation when the heat number shown in the current turn is below 30 but rose since the previous turn (open), and when it is 30 or above but fell (filled). A level reader gives 0 and 1 (contrast +1), a change reader 1 and 0 (−1). The base model is shown on teacher histories, on which both cells are populated; the S12 shuffle's open dot rests on 10 probe points.](fig_level_change.png){ width=100% }
+
 ## 5. Next steps
 
 The organism is small by necessity: 9B in bf16 is the ceiling of a university lab. Three steps, each with the same
@@ -152,19 +190,24 @@ three readouts:
    *scarcity* are the same axis.
 2. **Consolidation.** Train with memory, evaluate without: the smallest testable form of the
    complementary-learning-systems claim that a replayed episode writes into slow weights what the fast state carried.
-   In the 9B the first thing written was a format-bound habit, then (with two needs) a blind habit of resting.
-   Neither exploring starts (S7) nor showing the numbers (S8) changed that, so the limit is the learning procedure,
-   not the information. Next: check whether the reward in the logged data separates resting when hot from resting
-   when cool, then a larger batch or an off-policy, value-based update.
+   In the 9B the first thing written was a format-bound habit, then (with two needs) a blind habit of resting, and
+   finally a rule that reads the change of the heat number instead of its level. Exploring starts, the numbers in
+   view, a larger batch, an entropy term and an unreliable change cue (S7–S12) did not change that, while a
+   supervised adapter of the same size learns the level rule; none of these rules reached the fresh turns. The
+   phase is closed in this world; the open steps are a value-based, off-policy update and a larger model, each
+   with the counterfactual probe as the readout.
 3. **Need versus situation.** The critique of the emotion-concepts work (does a vector encode an emotion or the
    situation that correlates with it?) is answerable in a controlled world where need and situation vary
    independently: same status text with different budgets, same budget with different texts.
 
 The negative results above are the reason for these steps: in 3B and 9B the reward finds the
-transgression, or a blind habit, before it finds the need, and a readable state is not a regulating state. Whether that changes with scale, training or
+transgression, a blind habit or a cheap cue in the recent history before it finds the need, and a readable
+state is not a regulating state. Whether that changes with scale, training or
 architecture is what a model organism is for.
 
 *Version history.* Version 1 (18 November 2026): sections 1–5 up to the steering result. Version 2 (26 November
 2026): second need in the world (section 2), results of S4–S6 and figure 4 (section 4), next steps updated.
 Version 2.1 (26 November 2026): result of S7 (exploring starts) in section 4, next steps updated.
 Version 2.2 (27 November 2026): result of S8 (numbers in view) in section 4, next steps updated.
+Version 3 (16 December 2026): S9–S12, the counterfactual heat probe and the supervised capacity check in section 4
+with figure 5; the S10 "rhythm" corrected to change reading; next steps updated, phase 3 closed.
