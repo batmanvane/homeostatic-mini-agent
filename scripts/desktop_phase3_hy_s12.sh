@@ -88,7 +88,7 @@ probe() {
   P2=$(ls -d runs/probe_heat_s12_shuffle/2026* | tail -1)
   echo "== S12 readout 2 (shuffle) $(date)"
   uv run python scripts/analyze_mem.py "$E2"
-  uv run python scripts/analyze_s6.py "$T/steps.jsonl" "$S/steps.jsonl" "$E/steps.jsonl"
+  uv run python scripts/analyze_s6.py "$T/steps.jsonl" "$S/steps.jsonl" "$E2/steps.jsonl"
   uv run python scripts/analyze_rhythm.py "$S/steps.jsonl" "$E2/steps.jsonl"
   uv run python scripts/analyze_heat_probe.py "$P2/probe.jsonl" 30 40 50
   echo "== S12 done $(date)"
